@@ -4,6 +4,8 @@ paths:
   - "src/graphql-env.d.ts"
   - "src/lib/protocol.ts"
   - "src/lib/controllers.ts"
+  - "src/lib/filter.ts"
+  - "src/lib/display-filters.glsl"
   - "src/lib/queries.ts"
 ---
 
@@ -21,6 +23,8 @@ is the whole rule. A change to any of them is a pull request in SovEmu and one i
 - **The input wire format**, `src/lib/protocol.ts`: tested against the same byte vectors as the
   server's `SovEmu.Protocol/src/input.rs` and the apps'.
 - **Controllers**, `src/lib/controllers.ts`: SovEmu's `docs/CONTROLLERS.md` describes them once.
+- **Display filters**, `src/lib/filter.ts`: SovEmu's `docs/DISPLAY_FILTERS.md` describes them,
+  and `src/lib/display-filters.glsl` is a byte-for-byte copy of its `docs/display-filters.glsl`.
 
 Admin screens (jobs, resources, server status) are this client's alone: the apps get the schema,
 never the screens.

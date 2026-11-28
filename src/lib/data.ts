@@ -104,6 +104,7 @@ export const q = {
   controllerLayouts: () =>
     queryOptions({ queryKey: ["controllerLayouts"], queryFn: api.controllerLayouts, staleTime: Infinity }),
   iceServers: () => queryOptions({ queryKey: ["iceServers"], queryFn: api.iceServers, staleTime: Infinity }),
+  displayFilters: () => queryOptions({ queryKey: ["displayFilters"], queryFn: api.displayFilters }),
   controllerMappings: (system: string | null) =>
     queryOptions({ queryKey: ["controllerMappings", system], queryFn: () => api.controllerMappings(system) }),
   systemControls: (system: string) =>

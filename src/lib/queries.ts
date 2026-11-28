@@ -635,6 +635,24 @@ export const ControllerMappingsQuery = graphql(`
   }
 `);
 
+export const DisplayFiltersQuery = graphql(`
+  query DisplayFilters {
+    displayFilters {
+      system
+      filter
+    }
+  }
+`);
+
+export const SetDisplayFilterMutation = graphql(`
+  mutation SetDisplayFilter($system: ID!, $filter: DisplayFilter!) {
+    setDisplayFilter(system: $system, filter: $filter) {
+      system
+      filter
+    }
+  }
+`);
+
 export const SaveControllerMappingMutation = graphql(`
   mutation SaveControllerMapping($controller: String!, $system: ID, $name: String!, $bindings: [BindingInput!]!) {
     saveControllerMapping(controller: $controller, system: $system, name: $name, bindings: $bindings) {

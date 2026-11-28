@@ -3,14 +3,16 @@
 // information (nothing is looked up in these tests), so the test gives one game some: every
 // answer from the server is its own, with that game's fields filled in wherever it appears.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
-/** The Teen icon as the server wrote it into its built-in artwork (`server.mjs`'s data
- *  folder): the test's game has no rating in the database, so the server gives it no icon URL,
- *  and the test serves the server's own file at a URL of its own. */
-const TEEN_ICON = join("test-results/e2e-data/cache/builtin-artwork/ratings/esrb/t.png");
+/** A stand-in for the Teen icon, 2:3 like the ESRB's: the test's game has no rating in the
+ *  database, so the server gives it no icon URL, and the test serves this at a URL of its own.
+ *  Its own bytes, since where the server keeps its built-in artwork depends on how it runs (a
+ *  checkout's data folder, or the image's /opt/sovemu/artwork). */
+const TEEN_ICON = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGNwzHz4H4QZMBgAxa8PPUeQVG0AAAAASUVORK5CYII=",
+  "base64",
+);
 const ICON_URL = "/media/ratings/esrb/t.png?e2e";
 
 const RATED = {
@@ -34,9 +36,7 @@ function rate(value: unknown, title: string): unknown {
 }
 
 async function withARatedGame(page: Page) {
-  await page.route(`**${ICON_URL}`, (route) =>
-    route.fulfill({ contentType: "image/png", body: readFileSync(TEEN_ICON) }),
-  );
+  await page.route(`**${ICON_URL}`, (route) => route.fulfill({ contentType: "image/png", body: TEEN_ICON }));
   await page.route("**/graphql", async (route) => {
     const response = await route.fetch();
     const json = await response.json();

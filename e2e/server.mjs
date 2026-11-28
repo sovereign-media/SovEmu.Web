@@ -25,6 +25,7 @@ const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const image = process.env.SOVEMU_E2E_IMAGE;
 const backend = join(process.env.SOVEMU_DIR ? resolve(process.env.SOVEMU_DIR) : resolve(web, ".."), "SovEmu.Backend");
 const port = process.env.SOVEMU_E2E_PORT ?? "18080";
+const udp = process.env.SOVEMU_E2E_UDP_PORTS ?? "50100-50109";
 const build = process.env.SOVEMU_E2E_SKIP_BUILD !== "1";
 
 if (!image && !existsSync(backend))
@@ -61,8 +62,13 @@ for (const [system, files] of Object.entries(games)) {
 const settings = {
   SovEmu__Authentication__AdminUsername: process.env.SOVEMU_E2E_USERNAME ?? "admin",
   SovEmu__Authentication__AdminPassword: process.env.SOVEMU_E2E_PASSWORD ?? "e2e-password",
-  // No lookups against outside services from a test run.
+  // No lookups against outside services from a test run, and none ever on ScreenScraper: a
+  // released image has credentials for it built in. FinalBurn Neo alone.
   SovEmu__Metadata__AutoLookup: "false",
+  SovEmu__Metadata__Sources: "fbneo",
+  // Game ports of their own (SOVEMU_E2E_UDP_PORTS): a SovEmu already running here on
+  // 50000-50009 holds its sessions' ports, which this server cannot see, and is left alone.
+  SovEmu__Streaming__Udp__Ports: udp,
   RUST_LOG: process.env.RUST_LOG ?? "warn",
 };
 // The container is named for its port, and one left from an earlier run (Playwright can end this
@@ -98,7 +104,14 @@ const child = image
         // No cores, as a checkout's debug build has none: the tests expect a start to be refused.
         "-e",
         "SovEmu__Paths__Cores=/sov-data/no-cores",
-        ...Object.keys(settings).flatMap((name) => ["-e", name]),
+        // The game ports, for the Streaming page's connection test, on the address the browser
+        // reaches them at (a container cannot see the host's own).
+        "-p",
+        `127.0.0.1:${udp}:${udp}/udp`,
+        "-e",
+        "SovEmu__Streaming__AdvertiseAddress=127.0.0.1",
+        // NAME=value: `-e NAME` alone drops a setting whose value is empty.
+        ...Object.entries(settings).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
         image,
       ],
       { stdio: "inherit", env: { ...process.env, ...settings } },

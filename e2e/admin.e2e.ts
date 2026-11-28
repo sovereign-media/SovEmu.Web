@@ -53,17 +53,19 @@ test("a game the server will not start is listed under the Sessions page's failu
 test("the Streaming page tests this browser's connection to a game port", async ({ page }) => {
   await page.goto("/admin/streaming/");
   await expect(page.getByRole("heading", { name: "Streaming", level: 1 })).toBeVisible();
-  await expect(page.getByText("SovEmu__Streaming__Video__Kbps", { exact: true })).toBeVisible();
-  // The startup encoder test: VP8 on libvpx's four threads is in every build, and timed.
+  await expect(page.getByText("SovEmu__Streaming__Video__Kbps", { exact: true }).first()).toBeVisible();
+  // The startup encoder test: VP8 on libvpx (one thread by default) is in every build, and timed.
   const encoders = page.getByRole("region", { name: "Encoders" });
   const vp8 = encoders.getByRole("row", { name: /VP8 \(libvpx\)/ });
-  await expect(vp8.getByText("4 CPU threads")).toBeVisible();
+  await expect(vp8.getByText(/^\d+ CPU threads?$/)).toBeVisible();
   await expect(vp8.getByText("Works")).toBeVisible();
   await expect(vp8.getByText(/^\d+\.\d\d ms$/).first()).toBeVisible();
   await page.getByRole("button", { name: "Test this browser" }).click();
   // A real connection-test worker on a game port, over UDP on this machine.
   await expect(page.getByText("This browser reaches the game streams.")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/^Direct to the game port/)).toBeVisible();
+  // Direct either way: to the game port from a checkout's server, through the address STUN found
+  // from a container's.
+  await expect(page.getByText(/^Direct(,| to the game port)/)).toBeVisible();
   await expect(page.getByText(/^\d+ of 10$/)).toBeVisible();
 });
 
@@ -358,8 +360,10 @@ test("the Jobs page runs a job and shows how it went", async ({ page }) => {
 test("the Library page looks games up and shows each one's result", async ({ page }) => {
   await page.goto("/admin/");
   const section = page.getByRole("region", { name: "Game information" });
-  // The e2e server has no ScreenScraper credentials: FinalBurn Neo alone, and a note saying why.
-  await expect(section).toContainText("no developer credentials");
+  // The e2e server asks FinalBurn Neo alone (server.mjs): never ScreenScraper, whose credentials
+  // a released image carries, so a test run looks nothing up there.
+  await expect(section.getByRole("row", { name: /FinalBurn Neo/ })).toBeVisible();
+  await expect(section.getByRole("row", { name: /ScreenScraper/ })).toHaveCount(0);
   await section.getByRole("button", { name: "Fetch missing" }).click();
   await expect(section).toContainText(/Last run: \d+ found, \d+ not found/);
   await expect(section.getByRole("row", { name: /FinalBurn Neo/ })).toBeVisible();

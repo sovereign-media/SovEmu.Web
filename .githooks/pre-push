@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Checks what a push sends before it leaves the machine, so CI never sees a commit that fails:
+# npm run schema:check, npm run lint, npm test, npm run build (ci.yml's web job).
+#
+# The checks run on the commit being pushed: in this checkout when that is HEAD with nothing
+# uncommitted, else in a worktree of its own (.git/sovemu-pre-push), which borrows this checkout's
+# node_modules while the lockfiles match. A push that deletes a branch checks nothing.
+#
+# Turn it on once per clone:  git config core.hooksPath .githooks
+# Skip it for one push:       git push --no-verify
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+zero=0000000000000000000000000000000000000000
+worktree="$(cd "$(git rev-parse --git-common-dir)" && pwd)/sovemu-pre-push"
+
+commits=$(while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  [ "$local_sha" = "$zero" ] || echo "$local_sha"
+done | sort -u)
+
+step() { # <commit> <dir> <what> <command…>
+  local commit=$1 dir=$2 what=$3
+  shift 3
+  echo "pre-push: ${commit:0:9} $what"
+  if ! (cd "$dir" && "$@"); then
+    echo "pre-push: ${commit:0:9} failed: $what. Fix it, or push with --no-verify." >&2
+    exit 1
+  fi
+}
+
+for commit in $commits; do
+  if [ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ]; then
+    dir=$root
+  else
+    if git -C "$worktree" rev-parse --git-dir >/dev/null 2>&1; then
+      git -C "$worktree" checkout -q --force --detach "$commit"
+      git -C "$worktree" clean -q -fd -e node_modules
+    else
+      git worktree add -q --detach "$worktree" "$commit"
+    fi
+    dir=$worktree
+    if cmp -s "$root/package-lock.json" "$dir/package-lock.json" && [ -d "$root/node_modules" ]; then
+      [ -L "$dir/node_modules" ] || { rm -rf "$dir/node_modules"; ln -s "$root/node_modules" "$dir/node_modules"; }
+    else
+      [ -L "$dir/node_modules" ] && rm "$dir/node_modules"
+      step "$commit" "$dir" "npm ci" npm ci --no-audit --no-fund --silent
+    fi
+  fi
+  [ -d "$dir/node_modules" ] || step "$commit" "$dir" "npm ci" npm ci --no-audit --no-fund --silent
+  step "$commit" "$dir" "GraphQL schema types match the schema" npm run --silent schema:check
+  step "$commit" "$dir" "lint and format (Biome)" npm run --silent lint
+  step "$commit" "$dir" "npm test" npm test --silent
+  step "$commit" "$dir" "npm run build" npm run --silent build
+done

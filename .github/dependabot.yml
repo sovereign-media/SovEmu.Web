@@ -1,0 +1,26 @@
+version: 2
+
+updates:
+  # Action versions drift silently and only surface as deprecation warnings on a runner
+  # (sovereign-media/sovereign#1552). One grouped pull request a week, against `main`.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+
+  # The npm packages: one grouped pull request a week for minor and patch versions; a major
+  # version comes on its own, since it is the one that needs reading.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps

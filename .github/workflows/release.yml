@@ -1,0 +1,194 @@
+name: Release
+
+# The web client is not compiled inside the SovEmu server image: it is published here, as a
+# tarball of `dist/`, and the server image takes one of these releases (SovEmu's `versions.json`
+# names which). The model is Sovereign.React's (sovereign-media/sovereign#1066): trunk-based
+# `main`, with the release candidate and the release cut by tag.
+#
+#   push to main         (a merge) refreshes the rolling `bleeding` prerelease, which the
+#                        server's bleeding image takes
+#   tag vX.Y.Z-rc.N      a GitHub prerelease named for the tag
+#   tag vX.Y.Z           a versioned GitHub release, the thing a server pin names; its commit
+#                        must already carry a vX.Y.Z-rc.* tag
+#
+# Every tag must sit on a commit reachable from main or a release/* branch (hotfixes), and any
+# other hyphenated tag (v1.2.3-alpha, v1.2.3-beta.1) is refused before anything is published.
+#
+# `bleeding` is a moving target by design, and never the pinned version on a server release tag.
+#
+# Nothing here starts a server build, on purpose: the server is built when someone asks for it. A
+# web-only change reaches the bleeding image on SovEmu's next build, or a manual run of its CI.
+#
+# A push to main refreshes `bleeding` only when it changes something the bundle is built from: a
+# docs or CI-config merge would otherwise republish a byte-identical bundle under a new commit.
+# GitHub never evaluates `paths` for a tag push, so every rc and release tag still builds. Add a
+# path here whenever `npm run build` starts reading a new file outside these. Run this workflow by
+# hand on main (`gh workflow run release.yml --ref main`) to refresh `bleeding` regardless.
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'schema.graphql'
+      - 'scripts/thirdPartyLicenses.ts'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+# Two merges in quick succession would otherwise race on the delete-and-recreate of the
+# `bleeding` release and could leave it missing its asset.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history of every branch and every tag, so the tag's ancestry can be checked
+          # against main and release/*, and its commit's other tags read.
+          fetch-depth: 0
+
+      # The "Release Tags" ruleset makes v* tags immutable, so a tag on the wrong commit cannot be
+      # moved: refusing it here, before anything is published, is the only correction there is. A
+      # bad rc is fixed by cutting the next -rc.N, never by retagging.
+      #
+      #   vX.Y.Z-rc.N  must be reachable from main or a release/* branch
+      #   vX.Y.Z       the same, and its commit must carry a vX.Y.Z-rc.* tag, so a release is
+      #                always a commit an rc exercised
+      #   anything else (v1.2.3-alpha, v1.2.3-beta.1, v1.2) is refused
+      - name: Verify the tag
+        id: tag
+        if: github.ref_type == 'tag'
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-rc\.[0-9]+$ ]]; then
+            kind=rc
+          elif [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            kind=release
+          else
+            echo "::error::$tag is neither a release (vX.Y.Z) nor a release candidate (vX.Y.Z-rc.N). Nothing was published."
+            exit 1
+          fi
+          ver="${BASH_REMATCH[1]}"
+
+          reachable=
+          for ref in origin/main $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/*'); do
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$ref"; then
+              reachable="$ref"
+              break
+            fi
+          done
+          if [ -z "$reachable" ]; then
+            echo "::error::$tag points at $GITHUB_SHA, which is on neither main nor a release/* branch. Tag a merged commit. Nothing was published."
+            exit 1
+          fi
+
+          if [ "$kind" = release ] && [ -z "$(git tag --points-at "$GITHUB_SHA" --list "v${ver}-rc.*")" ]; then
+            echo "::error::$tag points at $GITHUB_SHA, which carries no v${ver}-rc.* tag. A release goes on the commit a release candidate proved: tag v${ver}-rc.N there first. Nothing was published."
+            exit 1
+          fi
+
+          echo "$tag is a $kind on $reachable."
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+
+      # The asset's name wants bare semver (sovemu-web-0.1.0.tar.gz) or `bleeding`; the bundle
+      # names itself by the tag (v0.1.0) or `bleeding@<commit>`, the words SovEmu's About page
+      # shows. A manual run from any branch but main would replace `bleeding` with that branch's
+      # bundle, so it is refused before anything is built.
+      - name: Resolve the version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "asset=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "bundle=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::$GITHUB_REF_NAME is not main. Only main refreshes bleeding, and a release is cut by pushing its tag. Nothing was published."
+            exit 1
+          else
+            echo "asset=bleeding" >> "$GITHUB_OUTPUT"
+            echo "bundle=bleeding@$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The checks ci.yml runs on a pull request, repeated for a tag, which can be pushed at any
+      # commit: a release never ships a bundle that does not pass. A push to main is a merge the
+      # merge queue just tested, so it skips them; `npm run build` still type-checks either way.
+      - name: GraphQL schema types match the schema
+        if: github.ref_type == 'tag'
+        run: npm run schema:check
+
+      - name: Lint and format (Biome)
+        if: github.ref_type == 'tag'
+        run: npm run lint
+
+      - name: Test
+        if: github.ref_type == 'tag'
+        run: npm test
+
+      - name: Build
+        env:
+          SOVEMU_WEB_VERSION: ${{ steps.version.outputs.bundle }}
+        run: npm run build
+
+      # `-C dist .` puts index.html and assets/ at the archive root, so the server image extracts
+      # it straight into its web folder. The version in the name lets downloads of several
+      # releases sit in one folder.
+      - name: Package the bundle
+        id: asset
+        run: |
+          name="sovemu-web-${{ steps.version.outputs.asset }}.tar.gz"
+          test -f dist/index.html
+          tar -czf "$name" -C dist .
+          echo "path=$name" >> "$GITHUB_OUTPUT"
+
+      # Notes are generated from the merged pull requests, filtered by .github/release.yml.
+      # --verify-tag refuses to create a release (and an implicit new tag) if the tag is not on
+      # the remote. An rc is a prerelease, so it never shows as "Latest". Running again against an
+      # existing release fails on purpose: delete the release first to cut it again.
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_KIND: ${{ steps.tag.outputs.kind }}
+        run: |
+          args=(--title "$GITHUB_REF_NAME" --verify-tag --generate-notes)
+          if [ "$TAG_KIND" = rc ]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" "${{ steps.asset.outputs.path }}"
+
+      # Deleted and created again rather than `gh release upload --clobber`: the `bleeding` tag
+      # has to move to the new commit too, and nothing pins it, so there is no history to keep.
+      # The delete tolerates the first run ever.
+      - name: Refresh the rolling bleeding release
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete bleeding --yes --cleanup-tag || true
+          gh release create bleeding \
+            --target "$GITHUB_SHA" \
+            --title bleeding \
+            --prerelease \
+            --notes "The rolling build of main at ${GITHUB_SHA}. It moves on every merge and is not release-gated: pin a v*.*.* release instead." \
+            "${{ steps.asset.outputs.path }}"

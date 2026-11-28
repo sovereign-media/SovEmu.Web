@@ -14,6 +14,16 @@ export function buildText(b: Pick<About["buildInfo"], "version" | "revision" | "
   return parts.join(" · ");
 }
 
+/**
+ * The web client's own build, which is released apart from the server: "v0.1.0", "bleeding ·
+ * a1b2c3d" (the rolling build of main), or "local build" for one built by hand.
+ */
+export function webBuildText(version: string): string {
+  if (!version) return "local build";
+  const bleeding = /^bleeding@([0-9a-f]+)$/.exec(version);
+  return bleeding ? `bleeding · ${bleeding[1].slice(0, 7)}` : version;
+}
+
 /** A commit, shortened to its first 12 characters. */
 export function shortCommit(commit: string): string {
   return commit.slice(0, 12);

@@ -503,6 +503,8 @@ test("the About page names the build and credits what SovEmu uses", async ({ pag
   await page.goto("/admin/about/");
   await expect(page.getByRole("heading", { name: "About", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^SovEmu \d+\.\d+\.\d+/ })).toBeVisible();
+  // Released apart from the server, so it names its own build.
+  await expect(page.getByText(/^Web client (v\d|bleeding · |local build)/)).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "Snes9x" })).toContainText("Non-commercial");
   await expect(page.getByRole("listitem").filter({ hasText: "ScreenScraper" })).toContainText("CC BY-NC-SA 4.0");
   await expect(page.getByRole("listitem").filter({ hasText: "Mesa" })).toContainText("MIT");

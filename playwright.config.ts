@@ -41,6 +41,8 @@ export default defineConfig({
         // The first run compiles the server.
         timeout: 15 * 60 * 1000,
         reuseExistingServer: !process.env.CI,
+        // A signal e2e/server.mjs can pass on, so the server (or its container) stops too.
+        gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
         stdout: "pipe",
         stderr: "pipe",
       },

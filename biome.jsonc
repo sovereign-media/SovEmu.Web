@@ -4,8 +4,9 @@
   // format` rewrites. Generated code (src/graphql) and the build are left alone.
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    // The ESRB icons are third-party files, kept as Commons has them.
-    "includes": ["**", "!src/graphql-env.d.ts", "!dist", "!scripts/esrb-badges/*.svg"]
+    // The schema is a copy of the server's (`npm run schema:sync`), kept byte for byte. The prose
+    // (README, rules) and the workflows are written by hand, as SovEmu's are: only code is Biome's.
+    "includes": ["**", "!src/graphql-env.d.ts", "!dist", "!schema.graphql", "!**/*.md", "!**/*.yml"]
   },
   "formatter": {
     "enabled": true,

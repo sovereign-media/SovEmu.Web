@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildText, shortCommit } from "./about";
+import { buildText, shortCommit, webBuildText } from "./about";
 
 describe("the about page", () => {
   it("names the build", () => {
@@ -8,6 +8,15 @@ describe("the about page", () => {
     expect(
       buildText({ ...local, revision: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", built: "2026-11-22T13:09:37Z" }),
     ).toBe("0.1.0 · a1b2c3d · built 22 Nov 2026");
+  });
+
+  it("names the web client's own build", () => {
+    // The bundle is released apart from the server, so the About page shows both: which one a
+    // browser has is what tells a stale page from a stale image.
+    expect(webBuildText("v0.1.0")).toBe("v0.1.0");
+    expect(webBuildText("v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
+    expect(webBuildText("bleeding@a1b2c3d4e5f60718293a4b5c6d7e8f9012345678")).toBe("bleeding · a1b2c3d");
+    expect(webBuildText("")).toBe("local build");
   });
 
   it("shortens commits", () => {

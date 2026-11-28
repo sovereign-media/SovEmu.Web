@@ -15,7 +15,7 @@
     "plugins": [
       {
         "name": "gql.tada/ts-plugin",
-        "schema": "../SovEmu.Backend/SovEmu.Server/schema.graphql",
+        "schema": "./schema.graphql",
         "tadaOutputLocation": "./src/graphql-env.d.ts"
       }
     ]

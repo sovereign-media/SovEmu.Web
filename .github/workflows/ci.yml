@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+  # The merge queue: each queued pull request is tested on top of main before it merges, so the
+  # required check must run here too.
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes the run on the previous one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The jobs run on GitHub's runners (`ubuntu-latest`): the repository is public, so they are free.
+# The SMALL_RUNNER and LARGE_RUNNER variables name other runners when set; the organisation's own
+# (`sovereign-linux-*`, on the cluster) are for its private repositories only, never a public one,
+# whose pull requests run code from anyone.
+jobs:
+  # Whether this change touches anything the web job checks or bundles. The filter lives here, at
+  # job level, never as `paths:` on the trigger: the web job is the required check on main, and a
+  # workflow that does not start never reports it, so a README-only pull request would wait on it
+  # for good. A job skipped by its `if:` reports as passing, which satisfies the ruleset. So does
+  # one skipped because a job it needs failed: the web job runs unless this one succeeded and found
+  # nothing, so a broken filter costs a full run rather than letting a change merge untested.
+  #
+  # Left out, because no step below reads them: the Markdown, LICENSE, .claude/, .githooks/,
+  # .github/dependabot.yml, .github/release.yml and release.yml. Add a path here whenever the job
+  # starts reading a new file outside these.
+  changes:
+    name: Detect web changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A merge group is compared with git (no pull request to ask): fetch both commits.
+          fetch-depth: ${{ github.event_name == 'merge_group' && 0 || 1 }}
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          # In the merge queue, what this group adds to main.
+          base: ${{ github.event.merge_group.base_sha }}
+          ref: ${{ github.event.merge_group.head_sha }}
+          filters: |
+            web:
+              - .github/workflows/ci.yml
+              - src/**
+              - public/**
+              - e2e/**
+              - scripts/**
+              - index.html
+              - schema.graphql
+              - package.json
+              - package-lock.json
+              - tsconfig.json
+              - vite.config.ts
+              - playwright.config.ts
+              - biome.jsonc
+              - .gitignore
+
+  web:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.web == 'true') }}
+    # The name is the required check in the "Main Branch Rules" ruleset: keep the two together.
+    name: Web client (Vite)
+    runs-on: ${{ vars.SMALL_RUNNER || vars.LARGE_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The committed graphql-env.d.ts matches the committed schema.graphql. Whether that copy
+      # matches the server's is a schema change's own pull request (`npm run schema:sync`).
+      - name: GraphQL schema types match the schema
+        run: npm run schema:check
+
+      - name: Lint and format (Biome)
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Check and build
+        run: npm run build

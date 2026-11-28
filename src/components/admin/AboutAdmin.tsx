@@ -7,7 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { buildText, shortCommit } from "../../lib/about";
+import { buildText, shortCommit, webBuildText } from "../../lib/about";
 import type { Notice } from "../../lib/api";
 import { q } from "../../lib/data";
 import { byLicence, packagesText } from "../../lib/notices";
@@ -121,6 +121,7 @@ function About() {
                 Commit <code className="font-mono">{a.buildInfo.revision}</code>
               </p>
             )}
+            <p className="mt-2 text-xs text-muted">Web client {webBuildText(__WEB_VERSION__)}</p>
           </AdminSection>
 
           <AdminSection title="Emulators">

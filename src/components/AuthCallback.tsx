@@ -1,6 +1,7 @@
 // Finishes signing in: exchanges the code the server sent back for tokens, then goes on to the
 // page the sign-in started from.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { finishSignIn, signIn } from "../lib/auth";
@@ -9,12 +10,19 @@ import { Button } from "./ui/button";
 
 export default function AuthCallback() {
   const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     finishSignIn()
-      .then((next) => go(next, { replace: true }))
+      // What was asked before the tokens arrived (the layers over every page ask who is signed
+      // in at once) was answered signed out: ask again, or the menu music and the background
+      // wait for a reload.
+      .then(async (next) => {
+        await queryClient.invalidateQueries();
+        go(next, { replace: true });
+      })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "Signing in failed."));
-  }, []);
+  }, [queryClient]);
 
   if (!error) return null;
   return (

@@ -3,10 +3,17 @@
 // (reshuffled after the last). Fades in when the menus want it and out when they don't (a game,
 // the screensaver, a hidden page, the switch turned off), keeping its place in the track. A
 // browser plays sound only after the page has been used, so a wish to play before then waits for
-// the first press or click.
+// the first press or click. Each track that starts is told to `onTrack`, for the now-playing toast.
 
-/** A track as the server lists it: its id stays the same while its signed URL is renewed. */
-export type Track = { id: string; url: string };
+/** A track as the server lists it: its id stays the same while its signed URL is renewed. Its
+ *  title and artist come from its file's name (`Song_Title(Artist).mp3`); the title is the name
+ *  itself when there is no artist. */
+export type Track = { id: string; url: string; title: string; artist?: string | null };
+
+/** What the now-playing toast says: the title, and the artist when there is one. */
+export function nowPlaying(track: Track): { title: string; artist: string | null } {
+  return { title: track.title, artist: track.artist?.trim() || null };
+}
 
 /** Under the game's own sounds: background, not foreground. */
 const VOLUME = 0.5;
@@ -26,14 +33,14 @@ function shuffled<T>(items: T[], random: () => number): T[] {
 export class Playlist {
   private order: string[] = [];
   private at = 0;
-  private urls = new Map<string, string>();
+  private tracks = new Map<string, Track>();
 
   constructor(private readonly random: () => number = Math.random) {}
 
   /** The server's list, read again: renewed URLs are taken as they are; a list of other tracks
    *  starts a new order. */
   set(tracks: Track[]) {
-    this.urls = new Map(tracks.map((t) => [t.id, t.url]));
+    this.tracks = new Map(tracks.map((t) => [t.id, t]));
     const ids = tracks.map((t) => t.id);
     const same = ids.length === this.order.length && ids.every((id) => this.order.includes(id));
     if (same) return;
@@ -47,8 +54,13 @@ export class Playlist {
 
   /** The URL of the track to play now; null with no tracks. */
   current(): string | null {
+    return this.track()?.url ?? null;
+  }
+
+  /** The track to play now; null with no tracks. */
+  track(): Track | null {
     const id = this.order[this.at];
-    return id === undefined ? null : (this.urls.get(id) ?? null);
+    return id === undefined ? null : (this.tracks.get(id) ?? null);
   }
 
   /** Moves on to the next track, reshuffling after the last. */
@@ -66,6 +78,9 @@ export class MenuMusic {
   private wanted = false;
   private fade = 0;
   private waitingForGesture = false;
+
+  /** `onTrack`: told each time a track starts (not when one resumes after a fade out). */
+  constructor(private readonly onTrack: (track: Track) => void = () => {}) {}
 
   /** The server's tracks (its list, read again: the same tracks with renewed URLs). The one
    *  playing goes on; a later one starts from its new URL. */
@@ -93,9 +108,9 @@ export class MenuMusic {
   }
 
   private resume() {
-    const url = this.playlist.current();
-    if (!this.audio && !url) return;
-    const audio = this.audio ?? this.start(url!);
+    const track = this.playlist.track();
+    if (!this.audio && !track) return;
+    const audio = this.audio ?? this.start(track!);
     audio.play().then(
       () => this.fadeTo(VOLUME),
       // Not allowed yet (nothing on the page has been pressed): try again at the first press.
@@ -103,8 +118,8 @@ export class MenuMusic {
     );
   }
 
-  private start(url: string): HTMLAudioElement {
-    const audio = new Audio(url);
+  private start(track: Track): HTMLAudioElement {
+    const audio = new Audio(track.url);
     audio.volume = 0;
     const next = () => {
       if (this.audio !== audio) return;
@@ -113,7 +128,14 @@ export class MenuMusic {
       if (this.wanted) this.resume();
     };
     audio.onended = next;
-    audio.onplaying = () => (this.failures = 0);
+    let started = false;
+    audio.onplaying = () => {
+      this.failures = 0;
+      // Its first sound: a new track. Playing again after a fade out is the same one going on.
+      if (started || this.audio !== audio) return;
+      started = true;
+      this.onTrack(track);
+    };
     // A track that cannot play (removed from the server, its URL expired): the next one, until
     // every track has failed in a row; the server's list, read again, tries them afresh.
     audio.onerror = () => {

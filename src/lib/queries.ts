@@ -1688,6 +1688,8 @@ export const MenuMusicQuery = graphql(`
     menuMusic {
       id
       url
+      title
+      artist
     }
   }
 `);

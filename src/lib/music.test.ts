@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { Playlist } from "./music";
+import { nowPlaying, Playlist } from "./music";
 
-const tracks = (...ids: string[]) => ids.map((id) => ({ id, url: `/media/music/${id}?sig=1` }));
+const tracks = (...ids: string[]) => ids.map((id) => ({ id, url: `/media/music/${id}?sig=1`, title: id }));
 
 describe("the menu music's playlist", () => {
   it("plays every track once before any plays again", () => {
@@ -23,8 +23,8 @@ describe("the menu music's playlist", () => {
     list.advance();
     const playing = list.current();
     list.set([
-      { id: "a", url: "/media/music/a?sig=2" },
-      { id: "b", url: "/media/music/b?sig=2" },
+      { id: "a", url: "/media/music/a?sig=2", title: "a" },
+      { id: "b", url: "/media/music/b?sig=2", title: "b" },
     ]);
     expect(list.current()).toBe(playing?.replace("sig=1", "sig=2"));
   });
@@ -39,5 +39,18 @@ describe("the menu music's playlist", () => {
     expect(list.current()).toBeNull();
     list.advance();
     expect(list.current()).toBeNull();
+  });
+});
+
+describe("the now-playing toast", () => {
+  it("says the title, and the artist only when there is one", () => {
+    const track = { id: "x", url: "/media/music/x", title: "Green Hill Zone" };
+    expect(nowPlaying({ ...track, artist: "Masato Nakamura" })).toEqual({
+      title: "Green Hill Zone",
+      artist: "Masato Nakamura",
+    });
+    expect(nowPlaying({ ...track, artist: null })).toEqual({ title: "Green Hill Zone", artist: null });
+    expect(nowPlaying({ ...track, artist: " " })).toEqual({ title: "Green Hill Zone", artist: null });
+    expect(nowPlaying(track).artist).toBeNull();
   });
 });

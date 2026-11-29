@@ -1,18 +1,63 @@
-// Display filters, drawn on a WebGL canvas over the (invisible) video element: the video keeps
-// decoding and playing audio, and each new frame is uploaded as a texture.
+// Display filters (SovEmu's docs/DISPLAY_FILTERS.md), one per system, chosen in the in-game menu
+// or the account menu and kept on the server.
 //
-// - sharp: nearest-neighbour, crisp pixels (the default). The video element already scales so
-//   (`.pixelated`), so it is shown itself and the canvas draws nothing: no upload per frame, and
-//   the frame on screen is the one the latency meter times.
-// - smooth: bilinear
-// - crt: scanlines between source rows and a faint aperture-grille mask
+// Sharp and Smooth are the video element itself, scaled by the browser (`.pixelated` for sharp):
+// no upload per frame, and the frame on screen is the one the latency meter times. The others are
+// drawn on a WebGL canvas over the (then invisible) video element, which keeps decoding and
+// playing audio: each new frame is uploaded as a texture and drawn once through the filter's
+// program, `display-filters.glsl` (a copy of SovEmu's docs/display-filters.glsl, kept identical),
+// compiled the first time the filter is chosen.
 
-export type FilterMode = "sharp" | "smooth" | "crt";
+import SHADER from "./display-filters.glsl?raw";
+import type { Enum } from "./gql";
+
+export type FilterMode = Enum<"DisplayFilter">;
+
+/** Every filter, in the order and with the labels every client shows. */
 export const FILTERS: { mode: FilterMode; label: string }[] = [
-  { mode: "sharp", label: "Sharp pixels" },
-  { mode: "smooth", label: "Smooth" },
-  { mode: "crt", label: "CRT" },
+  { mode: "SHARP", label: "Sharp pixels" },
+  { mode: "SMOOTH", label: "Smooth" },
+  { mode: "SCANLINES", label: "Scanlines" },
+  { mode: "CRT", label: "CRT" },
+  { mode: "LCD", label: "Handheld LCD" },
+  { mode: "COMPOSITE", label: "Composite" },
 ];
+
+/** The filter's number in the shader (`#define FILTER n`). */
+const NUMBER: Record<FilterMode, number> = { SHARP: 0, SMOOTH: 1, SCANLINES: 2, CRT: 3, LCD: 4, COMPOSITE: 5 };
+
+/** A filter as the server named it, or Sharp for one this build does not know. */
+export function filterMode(value: string | null | undefined): FilterMode {
+  return FILTERS.some((f) => f.mode === value) ? (value as FilterMode) : "SHARP";
+}
+
+export function filterLabel(mode: FilterMode): string {
+  return FILTERS.find((f) => f.mode === mode)?.label ?? "Sharp pixels";
+}
+
+/** The filter chosen for a system in the server's list (`displayFilters`): Sharp if none. */
+export function systemFilter(list: { system: string; filter: string }[], system: string): FilterMode {
+  return filterMode(list.find((f) => f.system === system)?.filter);
+}
+
+/** The server's list after choosing `mode` for `system`: Sharp is no entry, as the server keeps it. */
+export function withFilter<T extends { system: string; filter: string }>(
+  list: T[],
+  system: string,
+  mode: FilterMode,
+): { system: string; filter: FilterMode }[] {
+  const others = list
+    .filter((f) => f.system !== system)
+    .map((f) => ({ system: f.system, filter: filterMode(f.filter) }));
+  return mode === "SHARP"
+    ? others
+    : [...others, { system, filter: mode }].sort((a, b) => a.system.localeCompare(b.system));
+}
+
+/** Whether a filter needs the canvas: anything the video element cannot draw by itself. */
+export function drawnOnCanvas(mode: FilterMode): boolean {
+  return mode !== "SHARP" && mode !== "SMOOTH";
+}
 
 const VERTEX = `
 attribute vec2 pos;
@@ -22,33 +67,35 @@ void main() {
   gl_Position = vec4(pos, 0.0, 1.0);
 }`;
 
-const FRAGMENT = `
+/** A filter's whole fragment shader: what the reference expects above it, then it. */
+export function fragmentShader(mode: FilterMode): string {
+  return `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
-uniform sampler2D frame;
+#endif
+#define FILTER ${NUMBER[mode]}
+uniform sampler2D tex;
 uniform vec2 sourceSize;
 uniform vec2 outputSize;
-uniform int crt;
 varying vec2 uv;
-void main() {
-  vec4 color = texture2D(frame, uv);
-  if (crt == 1) {
-    // Darken between source rows: brightest at a row's centre.
-    float row = fract(uv.y * sourceSize.y);
-    float scan = 0.55 + 0.45 * pow(sin(row * 3.14159), 0.8);
-    // Aperture grille: every output column favours one of R, G, B.
-    float column = mod(floor(uv.x * outputSize.x), 3.0);
-    vec3 mask = vec3(0.85);
-    if (column < 1.0) mask.r = 1.0; else if (column < 2.0) mask.g = 1.0; else mask.b = 1.0;
-    color.rgb = color.rgb * scan * mask * 1.25;
-  }
-  gl_FragColor = vec4(color.rgb, 1.0);
-}`;
+vec3 frame(vec2 p) { return texture2D(tex, p).rgb; }
+${SHADER}
+void main() { gl_FragColor = vec4(clamp(filtered(), 0.0, 1.0), 1.0); }
+`;
+}
+
+type Program = {
+  program: WebGLProgram;
+  sourceSize: WebGLUniformLocation | null;
+  outputSize: WebGLUniformLocation | null;
+};
 
 export class VideoFilter {
   private gl: WebGLRenderingContext | null;
   private texture: WebGLTexture | null = null;
-  private uniforms: Record<string, WebGLUniformLocation | null> = {};
-  private mode: FilterMode = "sharp";
+  private programs = new Map<FilterMode, Program | null>();
+  private mode: FilterMode = "SHARP";
   private running = false;
 
   constructor(
@@ -59,24 +106,18 @@ export class VideoFilter {
     if (this.gl) this.setup(this.gl);
   }
 
-  /** Whether WebGL is available (if not, show the video element itself). */
-  get supported(): boolean {
-    return this.gl !== null;
-  }
-
   /** Whether the canvas is what shows: a filter the video element cannot draw, and WebGL for it. */
   get active(): boolean {
-    return this.supported && this.mode !== "sharp";
+    return drawnOnCanvas(this.mode) && this.program() !== null;
+  }
+
+  /** Whether the video element, when it shows, scales with sharp pixels. */
+  get pixelated(): boolean {
+    return this.mode !== "SMOOTH";
   }
 
   setMode(mode: FilterMode) {
     this.mode = mode;
-    const gl = this.gl;
-    if (!gl || !this.texture) return;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    const filter = mode === "sharp" ? gl.NEAREST : gl.LINEAR;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
   }
 
   start() {
@@ -99,38 +140,57 @@ export class VideoFilter {
   }
 
   private setup(gl: WebGLRenderingContext) {
-    const compile = (type: number, src: string) => {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      return s;
-    };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
-    // biome-ignore lint/correctness/useHookAtTopLevel: WebGL's useProgram, not a React hook.
-    gl.useProgram(program);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const pos = gl.getAttribLocation(program, "pos");
-    gl.enableVertexAttribArray(pos);
-    gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
-    for (const name of ["frame", "sourceSize", "outputSize", "crt"]) {
-      this.uniforms[name] = gl.getUniformLocation(program, name);
-    }
     this.texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    // Linear: every filter places its own reads, and blends with the GPU's bilinear filtering.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.setMode(this.mode);
+  }
+
+  /** The current filter's program, compiled the first time it is asked for; null if it fails. */
+  private program(): Program | null {
+    const gl = this.gl;
+    if (!gl) return null;
+    const known = this.programs.get(this.mode);
+    if (known !== undefined) return known;
+    const compile = (type: number, src: string) => {
+      const s = gl.createShader(type);
+      if (!s) return null;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+    };
+    const vertex = compile(gl.VERTEX_SHADER, VERTEX);
+    const fragment = compile(gl.FRAGMENT_SHADER, fragmentShader(this.mode));
+    const program = gl.createProgram();
+    let made: Program | null = null;
+    if (vertex && fragment && program) {
+      gl.attachShader(program, vertex);
+      gl.attachShader(program, fragment);
+      gl.bindAttribLocation(program, 0, "pos");
+      gl.linkProgram(program);
+      if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        made = {
+          program,
+          sourceSize: gl.getUniformLocation(program, "sourceSize"),
+          outputSize: gl.getUniformLocation(program, "outputSize"),
+        };
+      }
+    }
+    this.programs.set(this.mode, made);
+    return made;
   }
 
   private draw() {
     const gl = this.gl;
     const { videoWidth: vw, videoHeight: vh } = this.video;
-    if (!gl || !vw || !vh) return;
+    const program = this.program();
+    if (!gl || !program || !vw || !vh) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.round(this.canvas.clientWidth * dpr);
     const h = Math.round(this.canvas.clientHeight * dpr);
@@ -138,12 +198,14 @@ export class VideoFilter {
       this.canvas.width = w;
       this.canvas.height = h;
     }
+    // biome-ignore lint/correctness/useHookAtTopLevel: WebGL's useProgram, not a React hook.
+    gl.useProgram(program.program);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.viewport(0, 0, w, h);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, this.video);
-    gl.uniform1i(this.uniforms.frame, 0);
-    gl.uniform2f(this.uniforms.sourceSize, vw, vh);
-    gl.uniform2f(this.uniforms.outputSize, w, h);
-    gl.uniform1i(this.uniforms.crt, this.mode === "crt" ? 1 : 0);
+    gl.uniform2f(program.sourceSize, vw, vh);
+    gl.uniform2f(program.outputSize, w, h);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

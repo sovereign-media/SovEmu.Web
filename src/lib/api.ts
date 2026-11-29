@@ -39,6 +39,7 @@ import {
   DeleteCheatMutation,
   DeleteCollectionMutation,
   DeleteSharedCollectionMutation,
+  DisplayFiltersQuery,
   EmulatorSettingsQuery as EmulatorSettingsDocument,
   EndSignInMutation,
   FetchMetadataMutation,
@@ -78,6 +79,7 @@ import {
   SetBackgroundMutation,
   SetCheatMutation,
   SetDiscMutation,
+  SetDisplayFilterMutation,
   SetFavouriteMutation,
   SetInCollectionMutation,
   SetInSharedCollectionMutation,
@@ -392,6 +394,11 @@ export const api = {
     (await request(SetCheatMutation, { gameId, cheatId, enabled })).setCheatEnabled,
   deleteCheat: async (gameId: number, cheatId: number) =>
     (await request(DeleteCheatMutation, { gameId, cheatId })).deleteCheat,
+  /** The display filter this user chose for each system they chose one for (others are SHARP). */
+  displayFilters: async () => (await request(DisplayFiltersQuery)).displayFilters,
+  /** Chooses this user's display filter for a system, on every client (SHARP forgets the choice). */
+  setDisplayFilter: async (system: string, filter: Enum<"DisplayFilter">) =>
+    (await request(SetDisplayFilterMutation, { system, filter })).setDisplayFilter,
   /** The mappings in force for this user on a system, or on every system with none (docs/CONTROLLERS.md). */
   controllerMappings: async (system: string | null = null) =>
     (await request(ControllerMappingsQuery, { system })).controllerMappings,

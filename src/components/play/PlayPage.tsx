@@ -55,7 +55,7 @@ import {
 } from "../../lib/controllers";
 import { invalidate, q, queryClient } from "../../lib/data";
 import { type Decoration, parseAspect, shouldFrame, windowInsets } from "../../lib/decoration";
-import { FILTERS, type FilterMode, VideoFilter } from "../../lib/filter";
+import { FILTERS, type FilterMode, filterLabel, systemFilter, VideoFilter, withFilter } from "../../lib/filter";
 import { go } from "../../lib/go";
 import { captureInput, InputState, touchControlsWanted } from "../../lib/input";
 import { LatencyHistory, type LatencyPoint, twoColumns } from "../../lib/latency";
@@ -132,7 +132,6 @@ const HANDHELDS = new Set([
   "virtualboy",
   "vectrex",
 ]);
-const FILTER_KEY = "sovemu.filter";
 /** How to leave a start that is slow, stuck or failed: the Android app's hint, for a browser. */
 const MENU_HINT = "Menu: Esc / Select+Start";
 const player = (port: number) => `Player ${port + 1}`;
@@ -178,7 +177,8 @@ function Player() {
   const [playing, setPlaying] = useState(false);
   const [aspect, setAspect] = useState("4 / 3");
   const screen = useScreen();
-  const [filtered, setFiltered] = useState(false);
+  /** How the picture is drawn: through the canvas (a filter), else the video element, sharp or not. */
+  const [drawn, setDrawn] = useState({ canvas: false, pixelated: true });
   const [stats, setStats] = useState<StatItem[] | null>(null);
   /** The worker changed the stream's quality: the notice at the top of the screen, for a moment. */
   const [quality, setQuality] = useState<QualityNotice | null>(null);
@@ -227,7 +227,13 @@ function Player() {
     const sampler = new StatsSampler();
     const history = new LatencyHistory();
     const filter = new VideoFilter(video.current!, canvas.current!);
-    let filterMode = (localStorage.getItem(FILTER_KEY) as FilterMode) || "sharp";
+    /** The filter for this game's system (docs/DISPLAY_FILTERS.md), the user's, kept on the server. */
+    let filterMode: FilterMode = "SHARP";
+    const showFilter = (mode: FilterMode) => {
+      filterMode = mode;
+      filter.setMode(mode);
+      setDrawn({ canvas: filter.active, pixelated: filter.pixelated });
+    };
     const timers: number[] = [];
     let stopped = false;
     /** The server's session has been asked to stop (Quit, or leaving the screen): once only. */
@@ -263,10 +269,11 @@ function Player() {
       if (stopped) return;
       // The mappings in force on this system (and on every system, for the controls menu), and
       // the pads to draw there.
-      const [mappings, everywhere, controls] = await Promise.all([
+      const [mappings, everywhere, controls, filters] = await Promise.all([
         queryClient.fetchQuery(q.controllerMappings(game.system)).catch(() => []),
         queryClient.fetchQuery(q.controllerMappings(null)).catch(() => []),
         queryClient.fetchQuery(q.systemControls(game.system)).catch(() => null),
+        queryClient.fetchQuery(q.displayFilters()).catch(() => []),
       ]);
       if (stopped) return;
       pads = {
@@ -281,8 +288,7 @@ function Player() {
       setLoaded({ game, system, decoration: game.decoration ?? null });
       input.analogSticks = !!system?.needsGpu;
       input.setMappings(mappings);
-      filter.setMode(filterMode);
-      setFiltered(filter.active);
+      showFilter(systemFilter(filters, game.system));
 
       // --- The session: start at once (the splash's choices show meanwhile), and follow the
       // start on the bar.
@@ -542,13 +548,21 @@ function Player() {
           items: FILTERS.map(({ mode, label }) => ({
             label,
             detail: mode === filterMode ? "Selected" : "",
-            run: () => {
-              filterMode = mode;
-              localStorage.setItem(FILTER_KEY, mode);
-              filter.setMode(mode);
-              setFiltered(filter.active);
+            run: async () => {
+              // Shown at once; kept for the system, on every client, once the server has it.
+              const before = filterMode;
+              showFilter(mode);
               stack.close();
-              toast(label);
+              try {
+                await api.setDisplayFilter(pads.system, mode);
+                queryClient.setQueryData(q.displayFilters().queryKey, (list) =>
+                  withFilter(list ?? [], pads.system, mode),
+                );
+                toast(`${label}: for every ${pads.short} game`);
+              } catch (e) {
+                showFilter(before);
+                toast(`Could not keep the filter: ${(e as Error).message}`);
+              }
             },
           })),
         });
@@ -788,7 +802,7 @@ function Player() {
           {
             label: "Display filter",
             icon: "display",
-            detail: FILTERS.find((f) => f.mode === filterMode)?.label,
+            detail: filterLabel(filterMode),
             run: filterMenu,
           },
           {
@@ -982,14 +996,15 @@ function Player() {
             autoPlay
             playsInline
             className={cn(
-              "pixelated absolute inset-0 size-full",
+              "absolute inset-0 size-full",
+              drawn.pixelated && "pixelated",
               frame ? "object-contain" : "object-fill",
-              filtered && "opacity-0",
+              drawn.canvas && "opacity-0",
             )}
           />
           <canvas
             ref={canvas}
-            className={cn("absolute inset-0 size-full", frame && "object-contain", !filtered && "hidden")}
+            className={cn("absolute inset-0 size-full", frame && "object-contain", !drawn.canvas && "hidden")}
           />
         </div>
         {frame && (

@@ -7,7 +7,7 @@
 // Menus are Radix DropdownMenus.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Gamepad2, House, LogOut, Microchip, Search, Settings } from "lucide-react";
+import { ChevronRight, Gamepad2, House, LogOut, Microchip, MonitorCog, Search, Settings } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useRef, useState } from "react";
 import { ADMIN_NAV_GROUPS, type AdminNavItem, findAdminNavGroup, findAdminNavItem } from "../lib/adminNav";
@@ -16,6 +16,7 @@ import { signOut as endSignIn } from "../lib/auth";
 import { biosHref } from "../lib/bios";
 import { q } from "../lib/data";
 import { groupByMaker, initials, systemBadge } from "../lib/systems";
+import { DisplayFiltersDialog } from "./DisplayFiltersDialog";
 import { cn } from "./ui/cn";
 
 /** Which section the page belongs to, lit in the dock. */
@@ -177,6 +178,7 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
   const withGames = systems.filter((s) => s.gameCount > 0);
   const biosMissing = systems.filter((s) => s.biosMissing).length;
   const signOut = () => void endSignIn();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const link = (href: string, label: string, icon: ReactNode, current: boolean) =>
     shape === "dock" ? (
       <a href={href} aria-label={label} title={label} className={cn(ENTRY, current ? CURRENT : IDLE)}>
@@ -235,11 +237,15 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
           shape={shape}
           onOpenChange={onMenu}
         >
+          <DropdownMenu.Item className={ROW} onSelect={() => setFiltersOpen(true)}>
+            <MonitorCog /> Display filters
+          </DropdownMenu.Item>
           <DropdownMenu.Item className={ROW} onSelect={signOut}>
             <LogOut /> Sign out
           </DropdownMenu.Item>
         </MenuEntry>
       )}
+      {user && <DisplayFiltersDialog open={filtersOpen} onOpenChange={setFiltersOpen} systems={systems} />}
       {user?.isAdmin && (
         <MenuEntry
           icon={<Settings />}

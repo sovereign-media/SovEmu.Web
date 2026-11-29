@@ -59,6 +59,7 @@ import { cn } from "../ui/cn";
 import { useToast } from "../ui/toast";
 import { CheatsPage } from "./CheatsPage";
 import { ControllersPage } from "./ControllersPage";
+import { FilterPreview, pictureSize } from "./FilterPreview";
 import { GameOverlay, releaseYear } from "./GameOverlay";
 import { GRAPH_KEY, LatencyGraph } from "./LatencyGraph";
 import { type LoadingProgress, LoadingScreen, type StartChoice } from "./LoadingScreen";
@@ -508,6 +509,8 @@ function Player() {
       const filterMenu = () =>
         stack.push({
           title: "Display filter",
+          // The paused game drawn with the selected filter, beside the list, before it is chosen.
+          previews: FILTERS.map((f) => f.mode),
           items: FILTERS.map(({ mode, label }) => ({
             label,
             icon: mode === filterMode ? "check" : "",
@@ -831,6 +834,8 @@ function Player() {
             stack={stack}
             cheats={page === "cheats" ? loaded.game.id : null}
             onCheatsBack={() => setPage(null)}
+            video={video.current}
+            contain={!!frame}
           />
         </GameOverlay>
       )}
@@ -858,13 +863,17 @@ type MenuPanelProps = {
   /** The game whose cheats the panel shows in place of the stack's page, or null. */
   cheats: number | null;
   onCheatsBack: () => void;
+  /** The game's video element, for a display filter page's preview. */
+  video: HTMLVideoElement | null;
+  /** Whether the picture keeps its own shape in the element (a decoration frames it). */
+  contain: boolean;
 };
 
 /**
  * The menu's panel, as the Android app's: 360 px on the main page (which has no heading: the
  * game is named top left), 480 px on the others, each headed by its name.
  */
-function MenuPanel({ stack, cheats, onCheatsBack }: MenuPanelProps) {
+function MenuPanel({ stack, cheats, onCheatsBack, video, contain }: MenuPanelProps) {
   const top = stack.current;
   const panel = useRef<HTMLDivElement>(null);
   usePadFocus(panel, { enabled: cheats !== null, onBack: onCheatsBack });
@@ -874,6 +883,8 @@ function MenuPanel({ stack, cheats, onCheatsBack }: MenuPanelProps) {
   }, [cheats]);
   const heading = cheats !== null ? "Cheats" : top?.menu.title;
   const main = cheats === null && !heading;
+  const previews = cheats === null ? top?.menu.previews : undefined;
+  const previewed = previews && top ? previews[top.index] : undefined;
   return (
     <div
       ref={panel}
@@ -881,22 +892,25 @@ function MenuPanel({ stack, cheats, onCheatsBack }: MenuPanelProps) {
       aria-label={heading || "Game menu"}
       className={cn(
         "grid max-h-full max-w-full gap-0.5 rounded-2xl border border-edge bg-panel p-3",
-        main ? "w-[360px]" : "w-[480px]",
+        main ? "w-[360px]" : previews ? "w-[720px]" : "w-[480px]",
       )}
     >
       {heading && <h2 className="truncate p-2 font-bold">{heading}</h2>}
       {cheats !== null ? (
         <CheatsPage gameId={cheats} />
       ) : (
-        <ul
-          className="grid max-h-[70vh] content-start gap-0.5 overflow-y-auto"
-          role="listbox"
-          aria-label={heading || "Game menu"}
-        >
-          {top?.menu.items.map((item, i) => (
-            <MenuRow key={`${item.label}-${i}`} item={item} on={i === top.index} onPick={() => stack.activate(i)} />
-          ))}
-        </ul>
+        <div className={cn(previews && "grid grid-cols-[260px_1fr] items-start gap-3")}>
+          <ul
+            className="grid max-h-[70vh] content-start gap-0.5 overflow-y-auto"
+            role="listbox"
+            aria-label={heading || "Game menu"}
+          >
+            {top?.menu.items.map((item, i) => (
+              <MenuRow key={`${item.label}-${i}`} item={item} on={i === top.index} onPick={() => stack.activate(i)} />
+            ))}
+          </ul>
+          {video && previewed && <FilterPreview video={video} mode={previewed} drawn={pictureSize(video, contain)} />}
+        </div>
       )}
     </div>
   );

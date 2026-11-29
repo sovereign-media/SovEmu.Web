@@ -106,10 +106,17 @@ export class VideoFilter {
   private programs = new Map<FilterMode, Program | null>();
   private mode: FilterMode = "SHARP";
   private running = false;
+  /** The size, in CSS pixels, to draw the picture at, centred on the canvas; null for its own. */
+  private drawnSize: { width: number; height: number } | null = null;
 
+  /**
+   * `always`: every filter on the canvas, Sharp and Smooth too, through the reference shader:
+   * a preview of the paused game, whose video element is not on screen there.
+   */
   constructor(
     private readonly video: HTMLVideoElement,
     private readonly canvas: HTMLCanvasElement,
+    private readonly always = false,
   ) {
     this.gl = canvas.getContext("webgl", { alpha: false, antialias: false, desynchronized: true });
     if (this.gl) this.setup(this.gl);
@@ -117,7 +124,7 @@ export class VideoFilter {
 
   /** Whether the canvas is what shows: a filter the video element cannot draw, and WebGL for it. */
   get active(): boolean {
-    return drawnOnCanvas(this.mode) && this.program() !== null;
+    return (this.always || drawnOnCanvas(this.mode)) && this.program() !== null;
   }
 
   /** Whether the video element, when it shows, scales with sharp pixels. */
@@ -129,6 +136,20 @@ export class VideoFilter {
     this.mode = mode;
     // Drawn again at once: a paused game sends no frames, and its menu stays open over it.
     if (this.running && this.active) this.draw();
+  }
+
+  /**
+   * Draws the picture as though the canvas were `width` × `height` CSS pixels, centred on it,
+   * its edges cutting the rest: a preview showing the middle of the picture at the size the game
+   * is drawn, where scanlines and masks look as they will. Null for the canvas's own size.
+   */
+  setDrawnSize(size: { width: number; height: number } | null) {
+    this.drawnSize = size;
+  }
+
+  /** Draws the video's current frame now (a paused game's, for a preview). */
+  drawNow() {
+    if (this.active) this.draw();
   }
 
   start() {
@@ -213,10 +234,27 @@ export class VideoFilter {
     gl.useProgram(program.program);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.viewport(0, 0, w, h);
+    const [x, y, dw, dh] = viewport(w, h, this.drawnSize, dpr);
+    gl.viewport(x, y, dw, dh);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, this.video);
     gl.uniform2f(program.sourceSize, vw, vh);
-    gl.uniform2f(program.outputSize, w, h);
+    gl.uniform2f(program.outputSize, dw, dh);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
+}
+
+/**
+ * Where a picture is drawn on a `width` × `height` (device pixel) canvas: all of it, or, given a
+ * drawn size in CSS pixels, that size centred on it, as `[x, y, width, height]`.
+ */
+export function viewport(
+  width: number,
+  height: number,
+  drawn: { width: number; height: number } | null,
+  dpr: number,
+): [number, number, number, number] {
+  if (!drawn || drawn.width <= 0 || drawn.height <= 0) return [0, 0, width, height];
+  const w = Math.round(drawn.width * dpr);
+  const h = Math.round(drawn.height * dpr);
+  return [Math.round((width - w) / 2), Math.round((height - h) / 2), w, h];
 }

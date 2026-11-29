@@ -7,6 +7,7 @@ import {
   filterMode,
   fragmentShader,
   systemFilter,
+  viewport,
   withFilter,
 } from "./filter";
 
@@ -63,5 +64,14 @@ describe("the account menu's display filters", () => {
     ];
     const shown = displayFilterSystems(systems, [{ system: "snes", filter: "CRT" }]);
     expect(shown.map((s) => s.id)).toEqual(["nes", "snes"]);
+  });
+
+  it("draws a preview at the game's own size, centred on its canvas", () => {
+    // No drawn size: the whole canvas.
+    expect(viewport(400, 300, null, 2)).toEqual([0, 0, 400, 300]);
+    // A 1440x1080 picture (CSS px) on a 400x300 canvas at 1x: its middle shows.
+    expect(viewport(400, 300, { width: 1440, height: 1080 }, 1)).toEqual([-520, -390, 1440, 1080]);
+    // Device pixels: the drawn size is scaled, the canvas is already in them.
+    expect(viewport(800, 600, { width: 1440, height: 1080 }, 2)).toEqual([-1040, -780, 2880, 2160]);
   });
 });

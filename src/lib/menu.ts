@@ -1,6 +1,7 @@
 // A small stack of menus, driven by navigation actions: the player's in-game menu and its pages
 // (the save-slot pickers, discs, display filters) use it. Rendering is the caller's; this keeps
 // the state.
+import type { FilterMode } from "./filter";
 import type { NavAction } from "./nav";
 
 export interface MenuItem {
@@ -23,6 +24,8 @@ export interface Menu {
   items: MenuItem[];
   /** What Back does at this level; the default pops the menu. */
   onBack?: () => void;
+  /** The display filter each item stands for: the page shows the selected one in a preview. */
+  previews?: FilterMode[];
 }
 
 export class MenuStack {

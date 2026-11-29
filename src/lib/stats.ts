@@ -16,6 +16,8 @@ export interface StatItem {
 export interface StatsSample {
   items: StatItem[];
   numbers: ClientStats;
+  /** Sound's wait in its jitter buffer, ms (NaN where unknown): the graph's third line, not sent. */
+  audioMs?: number;
 }
 
 type Sample = { t: number; video?: RTCInboundRtpStreamStats; audio?: RTCInboundRtpStreamStats };
@@ -64,6 +66,13 @@ export class StatsSampler {
     const jitterMs = emitted ? (delta("jitterBufferDelay") / emitted) * 1000 : NaN;
     const decoded = delta("framesDecoded");
     const decodeMs = decoded ? (delta("totalDecodeTime") / decoded) * 1000 : NaN;
+    // Sound's wait in its jitter buffer, and the wait it is aiming for, per sample emitted.
+    const a = now.audio as (RTCInboundRtpStreamStats & Record<string, number>) | undefined;
+    const pa = prev?.audio as (RTCInboundRtpStreamStats & Record<string, number>) | undefined;
+    const audioDelta = (key: string) => (a && pa ? (a[key] ?? 0) - (pa[key] ?? 0) : 0);
+    const audioEmitted = audioDelta("jitterBufferEmittedCount");
+    const audioMs = audioEmitted > 0 ? (audioDelta("jitterBufferDelay") / audioEmitted) * 1000 : NaN;
+    const audioTargetMs = audioEmitted > 0 ? (audioDelta("jitterBufferTargetDelay") / audioEmitted) * 1000 : NaN;
     const inputRtt = median(session.inputRtts);
     // Button to pixel, roughly: the input round trip (input reaches the core and the frame
     // comes back), plus half a frame of alignment, ~2 ms encode, jitter buffer, decode and
@@ -93,9 +102,18 @@ export class StatsSampler {
     const items = [
       { label: "Estimated button→pixel", value: fmt(estimate, " ms") },
       { label: "Measured button→frame", value: fmt(session.latency.medianMs, " ms") },
-      { label: "Input round trip", value: fmt(inputRtt, " ms") },
+      {
+        label: "Input round trip",
+        value: Number.isFinite(inputRtt) ? `${fmt(inputRtt, " ms")} · p95 ${fmt(p95)}` : "–",
+      },
       { label: "Network RTT", value: fmt(netRtt, " ms", 1) },
       { label: "Jitter buffer", value: fmt(jitterMs, " ms", 1) },
+      {
+        label: "Audio delay",
+        value: Number.isFinite(audioMs)
+          ? `${fmt(audioMs, " ms")}${Number.isFinite(audioTargetMs) ? ` · target ${fmt(audioTargetMs)}` : ""}`
+          : "–",
+      },
       { label: "Decode", value: fmt(decodeMs, " ms", 1) },
       {
         label: "Video",
@@ -109,6 +127,6 @@ export class StatsSampler {
     // The server's side, as its worker last said.
     if (session.pipeline) items.push(...pipelineItems(session.pipeline));
     items.push(...network);
-    return { items, numbers };
+    return { items, numbers, audioMs };
   }
 }

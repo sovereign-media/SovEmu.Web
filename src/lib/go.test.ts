@@ -1,5 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { pathOf, screenKey } from "./go";
+import { describe, expect, it, vi } from "vitest";
+import { goBack, pathOf, screenKey, setNavigator } from "./go";
+
+describe("goBack", () => {
+  it("goes back only to an entry of the app's own, else to the fallback in place", () => {
+    // Quitting a game opened from a bookmark must not leave the app for the page before it.
+    const back = vi.fn();
+    vi.stubGlobal("history", { back });
+    const navigate = vi.fn();
+    setNavigator(navigate);
+    goBack("/system/?id=nes", { __TSR_index: 3 });
+    expect(back).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    goBack("/system/?id=nes", { __TSR_index: 0 });
+    goBack("/system/?id=nes", null);
+    expect(navigate.mock.calls).toEqual([
+      ["/system/?id=nes", true],
+      ["/system/?id=nes", true],
+    ]);
+    expect(back).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+});
 
 describe("screen keys", () => {
   it("a screen's own parameters do not make it a new screen", () => {

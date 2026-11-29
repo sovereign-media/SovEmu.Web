@@ -346,6 +346,22 @@ export const toBindings = (m: Mapping) =>
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([input, button]) => ({ input, button }));
 
+/** Whose mappings the controllers page edits: one system's, or every system's. */
+export type MappingScope = "system" | "all";
+
+/** A mapping as the server lists it: where it applies, and whose it is. */
+type MappingEntry = { system?: string | null; source: string };
+
+/**
+ * Whether the page offers *Reset to defaults*: only the user's own mapping in that scope can be
+ * removed. On a system, the entry in force there must be the user's for that system: their
+ * every-system mapping showing through is reset from *All systems*, not from here.
+ */
+export function canReset(inForce: MappingEntry | null | undefined, scope: MappingScope): boolean {
+  if (inForce?.source !== "USER") return false;
+  return scope === "all" || !!inForce.system;
+}
+
 // --- Hotkeys ----------------------------------------------------------------------------------
 
 /**

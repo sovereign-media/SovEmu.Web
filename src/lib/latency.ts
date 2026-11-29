@@ -56,11 +56,15 @@ export class LatencyMeter {
   }
 }
 
-/** One second of the graph: measured and estimated latency, ms (NaN where unknown). */
+/** One second of the graph: measured and estimated latency, and sound's delay, ms (NaN where unknown). */
 export interface LatencyPoint {
   measured: number;
   estimate: number;
+  audio?: number;
 }
+
+/** The audio line's scale step: sound's delay runs several times the button's. */
+const AUDIO_SCALE_STEP_MS = 100;
 
 /** The graph's last minute, one point a second. */
 export class LatencyHistory {
@@ -73,11 +77,26 @@ export class LatencyHistory {
     if (this.points.length > this.capacity) this.points.shift();
   }
 
-  /** The y axis's top: the next multiple of 25 ms above every value shown, at least 50 ms. */
+  /** Forgets every point (the overlay was turned off: on again, it starts afresh). */
+  clear() {
+    this.points.length = 0;
+  }
+
+  /** The y axis's top: the highest value held rounded up to a multiple of 25 ms, at least 50 ms. */
   get scaleMax(): number {
     const values = this.points.flatMap((p) => [p.measured, p.estimate]).filter(Number.isFinite);
     const top = values.length ? Math.max(...values) : 0;
-    return Math.max(50, Math.ceil((top + 1) / 25) * 25);
+    return Math.max(50, Math.ceil(top / 25) * 25);
+  }
+
+  /**
+   * The audio line's own axis top: on the button's scale sound's delay would flatten the other
+   * two lines. The highest held, rounded up to 100 ms and never below it; null with none held.
+   */
+  get audioScaleMax(): number | null {
+    const values = this.points.map((p) => p.audio ?? NaN).filter(Number.isFinite);
+    if (!values.length) return null;
+    return Math.max(AUDIO_SCALE_STEP_MS, Math.ceil(Math.max(...values) / AUDIO_SCALE_STEP_MS) * AUDIO_SCALE_STEP_MS);
   }
 }
 

@@ -512,10 +512,13 @@ function Player() {
             label,
             icon: mode === filterMode ? "check" : "",
             run: async () => {
-              // Shown at once; kept for the system, on every client, once the server has it.
+              // Shown at once (the paused game's frame is drawn again with it), and back to the
+              // menu, never straight into the game; kept for the system, on every client, once
+              // the server has it.
               const before = filterMode;
               showFilter(mode);
-              stack.close();
+              stack.pop();
+              stack.replace(gameMenu());
               try {
                 await api.setDisplayFilter(game.system, mode);
                 queryClient.setQueryData(q.displayFilters().queryKey, (list) =>
@@ -524,6 +527,8 @@ function Player() {
                 toast(label);
               } catch (e) {
                 showFilter(before);
+                // The menu, if still on its main page, names the filter in use again.
+                if (stack.open && stack.current?.menu.title === "") stack.replace(gameMenu());
                 toast(`Could not keep the filter: ${(e as Error).message}`);
               }
             },

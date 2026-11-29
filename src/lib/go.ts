@@ -32,3 +32,14 @@ export function pathOf(href: string): string {
   const path = new URL(href, "http://x").pathname;
   return path.endsWith("/") ? path : `${path}/`;
 }
+
+/**
+ * Back to the screen this one was opened from when it is the app's own (the router numbers its
+ * history entries from 0, the page's first), else to `fallback` in place of this one: a game
+ * opened by its URL alone has nothing of the app's to go back to.
+ */
+export function goBack(fallback: string, state: unknown = history.state) {
+  const index = (state as { __TSR_index?: number } | null)?.__TSR_index ?? 0;
+  if (index > 0) history.back();
+  else go(fallback, { replace: true });
+}

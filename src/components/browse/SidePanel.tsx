@@ -46,7 +46,9 @@ export function SidePanel({ open, onClose, keepOpenOn, children }: SidePanelProp
           onEscapeKeyDown={(e) => e.preventDefault()}
           onInteractOutside={(e) => {
             const target = e.target as Element | null;
-            const keep = ["[data-radix-popper-content-wrapper]", "nav", keepOpenOn].filter(Boolean).join(", ");
+            const keep = ["[data-radix-popper-content-wrapper]", "[data-over-panel]", "nav", keepOpenOn]
+              .filter(Boolean)
+              .join(", ");
             if (target?.closest?.(keep)) e.preventDefault();
           }}
           onOpenAutoFocus={(e) => e.preventDefault()}

@@ -1,13 +1,26 @@
 // The navigation, after Sovereign's: on a monitor a floating dock on the left edge (icons at
 // rest, labelled pills on hover or keyboard focus), on a phone a tab bar along the bottom. The
 // SovEmu wordmark sits in the corner above the dock. Entries: Home; Systems, a menu nested by
-// maker (Nintendo ▸ NES, SNES …), then the BIOS check; the account (sign out); and for admins
+// maker, as the Android app lists them, then the BIOS check; the account menu (music, the
+// screensaver, controllers, display filters, signing in a TV, sign out); and for admins
 // the gear, the admin menu: a submenu per section (Library ▸ Library, Patches …;
 // `lib/adminNav.ts`).
 // Menus are Radix DropdownMenus.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Gamepad2, House, LogOut, Microchip, MonitorCog, Search, Settings } from "lucide-react";
+import {
+  ChevronRight,
+  Gamepad2,
+  House,
+  LogOut,
+  Microchip,
+  Monitor,
+  Music,
+  Play,
+  Search,
+  Settings,
+  Tv,
+} from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useRef, useState } from "react";
 import { ADMIN_NAV_GROUPS, type AdminNavItem, findAdminNavGroup, findAdminNavItem } from "../lib/adminNav";
@@ -15,8 +28,11 @@ import type { SystemSummary, User } from "../lib/api";
 import { signOut as endSignIn } from "../lib/auth";
 import { biosHref } from "../lib/bios";
 import { q } from "../lib/data";
+import { nextScreensaver, screensaverLabel, setPref, usePref } from "../lib/prefs";
 import { groupByMaker, initials, systemBadge } from "../lib/systems";
 import { DisplayFiltersDialog } from "./DisplayFiltersDialog";
+import { ControllersOverlay } from "./play/ControllersPage";
+import { SignInTvDialog } from "./SignInTvDialog";
 import { cn } from "./ui/cn";
 
 /** Which section the page belongs to, lit in the dock. */
@@ -56,60 +72,20 @@ function SystemRow({ s, href }: SystemRowProps) {
 type SystemsByMakerProps = {
   systems: SystemSummary[];
   href: (s: SystemSummary) => string;
-  flat?: boolean;
 };
 
-/** Systems by maker: a submenu per maker, or the system itself where a maker has one. On a
- *  phone (`flat`), where a submenu would open off the screen, makers are headings instead. */
-function SystemsByMaker({ systems, href, flat = false }: SystemsByMakerProps) {
-  if (flat) {
-    return (
-      <>
-        {groupByMaker(systems).map(({ maker, systems }) => (
-          <DropdownMenu.Group key={maker}>
-            <DropdownMenu.Label className="px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-              {maker}
-            </DropdownMenu.Label>
-            {systems.map((s) => (
-              <SystemRow key={s.id} s={s} href={href(s)} />
-            ))}
-          </DropdownMenu.Group>
-        ))}
-      </>
-    );
-  }
-  return (
-    <>
-      {groupByMaker(systems).map(({ maker, systems }) =>
-        systems.length === 1 ? (
-          <SystemRow key={maker} s={systems[0]} href={href(systems[0])} />
-        ) : (
-          <DropdownMenu.Sub key={maker}>
-            <DropdownMenu.SubTrigger className={ROW}>
-              <span className="flex -space-x-1">
-                {systems.slice(0, 3).map((s) => (
-                  <span
-                    key={s.id}
-                    className="size-2.5 rounded-full ring-2 ring-panel"
-                    style={{ background: s.color }}
-                  />
-                ))}
-              </span>
-              <span className="flex-1">{maker}</span>
-              <ChevronRight className="text-slate-500" />
-            </DropdownMenu.SubTrigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.SubContent sideOffset={4} collisionPadding={8} className={PANE}>
-                {systems.map((s) => (
-                  <SystemRow key={s.id} s={s} href={href(s)} />
-                ))}
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Sub>
-        ),
-      )}
-    </>
-  );
+/** Systems under their makers' headings, as the Android app lists them. */
+function SystemsByMaker({ systems, href }: SystemsByMakerProps) {
+  return groupByMaker(systems).map(({ maker, systems }) => (
+    <DropdownMenu.Group key={maker}>
+      <DropdownMenu.Label className="px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+        {maker}
+      </DropdownMenu.Label>
+      {systems.map((s) => (
+        <SystemRow key={s.id} s={s} href={href(s)} />
+      ))}
+    </DropdownMenu.Group>
+  ));
 }
 
 type MenuEntryProps = {
@@ -177,8 +153,6 @@ type EntriesProps = {
 function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
   const withGames = systems.filter((s) => s.gameCount > 0);
   const biosMissing = systems.filter((s) => s.biosMissing).length;
-  const signOut = () => void endSignIn();
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const link = (href: string, label: string, icon: ReactNode, current: boolean) =>
     shape === "dock" ? (
       <a href={href} aria-label={label} title={label} className={cn(ENTRY, current ? CURRENT : IDLE)}>
@@ -206,11 +180,7 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
         onOpenChange={onMenu}
       >
         {withGames.length ? (
-          <SystemsByMaker
-            systems={withGames}
-            flat={shape === "bar"}
-            href={(s) => `/system/?id=${encodeURIComponent(s.id)}`}
-          />
+          <SystemsByMaker systems={withGames} href={(s) => `/system/?id=${encodeURIComponent(s.id)}`} />
         ) : (
           <p className="px-4 py-2 text-sm text-slate-500">No games yet.</p>
         )}
@@ -224,28 +194,7 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
         </DropdownMenu.Item>
       </MenuEntry>
       {shape === "dock" && <div className="mx-2 my-1 h-px bg-white/10" />}
-      {user && (
-        <MenuEntry
-          icon={
-            <span className="grid size-7 place-items-center rounded-full bg-accent text-[10px] font-bold text-white">
-              {initials(user.username)}
-            </span>
-          }
-          label={user.username}
-          heading={`Signed in as ${user.username}`}
-          current={false}
-          shape={shape}
-          onOpenChange={onMenu}
-        >
-          <DropdownMenu.Item className={ROW} onSelect={() => setFiltersOpen(true)}>
-            <MonitorCog /> Display filters
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={ROW} onSelect={signOut}>
-            <LogOut /> Sign out
-          </DropdownMenu.Item>
-        </MenuEntry>
-      )}
-      {user && <DisplayFiltersDialog open={filtersOpen} onOpenChange={setFiltersOpen} systems={systems} />}
+      <AccountMenu shape={shape} user={user} systems={systems} onMenu={onMenu} />
       {user?.isAdmin && (
         <MenuEntry
           icon={<Settings />}
@@ -258,6 +207,73 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
           <AdminMenu flat={shape === "bar"} />
         </MenuEntry>
       )}
+    </>
+  );
+}
+
+type AccountMenuProps = Omit<EntriesProps, "section">;
+
+/** The account menu, as the Android app's: always there, user loaded or not (signing out must not
+ *  wait for the server to answer). Music and the screensaver change in place, the menu open. */
+function AccountMenu({ shape, user, systems, onMenu }: AccountMenuProps) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [tvOpen, setTvOpen] = useState(false);
+  const [controllersOpen, setControllersOpen] = useState(false);
+  const music = usePref("music");
+  const screensaver = usePref("screensaverMinutes");
+  const name = user?.username;
+  return (
+    <>
+      <MenuEntry
+        icon={
+          shape === "dock" && name ? (
+            <span className="grid size-7 place-items-center rounded-full bg-accent text-[10px] font-bold text-white">
+              {initials(name)}
+            </span>
+          ) : (
+            <LogOut />
+          )
+        }
+        label={name ?? "Account"}
+        heading={name ? `Signed in as ${name}` : "Signed in"}
+        current={false}
+        shape={shape}
+        onOpenChange={onMenu}
+      >
+        <DropdownMenu.Item
+          className={ROW}
+          onSelect={(e) => {
+            e.preventDefault();
+            setPref("music", !music);
+          }}
+        >
+          <Music /> {music ? "Music: on" : "Music: off"}
+        </DropdownMenu.Item>
+        <DropdownMenu.Item
+          className={ROW}
+          onSelect={(e) => {
+            e.preventDefault();
+            setPref("screensaverMinutes", nextScreensaver(screensaver));
+          }}
+        >
+          <Play /> {screensaverLabel(screensaver)}
+        </DropdownMenu.Item>
+        <DropdownMenu.Item className={ROW} onSelect={() => setControllersOpen(true)}>
+          <Gamepad2 /> Controllers
+        </DropdownMenu.Item>
+        <DropdownMenu.Item className={ROW} onSelect={() => setFiltersOpen(true)}>
+          <Monitor /> Display filters
+        </DropdownMenu.Item>
+        <DropdownMenu.Item className={ROW} disabled={!name} onSelect={() => setTvOpen(true)}>
+          <Tv /> Sign in a TV
+        </DropdownMenu.Item>
+        <DropdownMenu.Item className={ROW} onSelect={() => void endSignIn()}>
+          <LogOut /> Sign out
+        </DropdownMenu.Item>
+      </MenuEntry>
+      <DisplayFiltersDialog open={filtersOpen} onOpenChange={setFiltersOpen} systems={systems} />
+      {controllersOpen && <ControllersOverlay onClose={() => setControllersOpen(false)} />}
+      {name && <SignInTvDialog open={tvOpen} onOpenChange={setTvOpen} name={name} />}
     </>
   );
 }

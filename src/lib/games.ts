@@ -230,3 +230,41 @@ export function partsLabel(count: number, kind: string | null | undefined): stri
   const noun = nouns[kind ?? "DISC"] ?? "disc";
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** "March 14, 1991", "March 1991" or "1991" from the metadata's "1991-03-14"; null when unknown. */
+export function formatReleaseDate(date: string | null): string | null {
+  const parts = date?.split("-") ?? [];
+  if (parts[0]?.length !== 4) return null;
+  const m = Number(parts[1]);
+  const month = Number.isInteger(m) && m >= 1 && m <= 12 ? MONTHS[m - 1] : null;
+  const d = Number(parts[2]);
+  const day = Number.isInteger(d) && d >= 1 && d <= 31 ? d : null;
+  if (month && day) return `${month} ${day}, ${parts[0]}`;
+  if (month) return `${month} ${parts[0]}`;
+  return parts[0];
+}
+
+/** "1 player", "1-2 players", "Up to 4 players" (from "1", "1-2", "1 to 4" …); null when unknown. */
+export function formatPlayers(players: string | null): string | null {
+  const most = maxPlayers(players);
+  if (most === null || players === null) return null;
+  if (most === 1) return "1 player";
+  if (/^\d+\s*-\s*\d+$/.test(players.trim())) return `${players.replace(/ /g, "")} players`;
+  if (players.trim() === String(most)) return `${most} players`;
+  return `Up to ${most} players`;
+}

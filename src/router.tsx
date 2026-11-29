@@ -6,6 +6,7 @@
 // reloading the page (no new HTML, scripts, token or controller setup between screens).
 import { createRootRoute, createRoute, createRouter, Outlet, useRouterState } from "@tanstack/react-router";
 import { type ComponentType, lazy, Suspense, useLayoutEffect, useRef } from "react";
+import Ambient from "./components/Ambient";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { pathOf, screenKey, setNavigator } from "./lib/go";
 import { followLinks } from "./lib/links";
@@ -34,7 +35,15 @@ function screen(path: string, title: string, Screen: ComponentType, own: readonl
   };
 }
 
-const root = createRootRoute({ component: Outlet });
+// Every screen, under the layer over them all (menu music, scan lines, the screensaver).
+const root = createRootRoute({
+  component: () => (
+    <>
+      <Outlet />
+      <Ambient />
+    </>
+  ),
+});
 
 // Each screen is its own chunk, loaded on first visit: home need not wait for the player.
 const Home = lazy(() => import("./components/home/Home"));

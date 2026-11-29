@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import SHADER from "./display-filters.glsl?raw";
-import { drawnOnCanvas, FILTERS, filterMode, fragmentShader, systemFilter, withFilter } from "./filter";
+import {
+  displayFilterSystems,
+  drawnOnCanvas,
+  FILTERS,
+  filterMode,
+  fragmentShader,
+  systemFilter,
+  withFilter,
+} from "./filter";
 
 describe("display filters", () => {
   it("lists six filters, Sharp first, as every client does", () => {
@@ -43,5 +51,17 @@ describe("display filters", () => {
     expect(source).toContain("#define FILTER 4");
     expect(source).toContain(SHADER);
     expect(source.indexOf("vec3 frame(")).toBeLessThan(source.indexOf(SHADER));
+  });
+});
+
+describe("the account menu's display filters", () => {
+  it("lists systems with games and any with a filter of its own", () => {
+    const systems = [
+      { id: "nes", gameCount: 3 },
+      { id: "snes", gameCount: 0 },
+      { id: "gb", gameCount: 0 },
+    ];
+    const shown = displayFilterSystems(systems, [{ system: "snes", filter: "CRT" }]);
+    expect(shown.map((s) => s.id)).toEqual(["nes", "snes"]);
   });
 });

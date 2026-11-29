@@ -1683,6 +1683,15 @@ export const BackgroundQuery = graphql(`
   }
 `);
 
+export const MenuMusicQuery = graphql(`
+  query MenuMusic {
+    menuMusic {
+      id
+      url
+    }
+  }
+`);
+
 export const AppearanceQuery = graphql(`
   query Appearance {
     appearance {

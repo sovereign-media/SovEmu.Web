@@ -35,6 +35,15 @@ export function filterLabel(mode: FilterMode): string {
   return FILTERS.find((f) => f.mode === mode)?.label ?? "Sharp pixels";
 }
 
+/** The systems the account menu's Display filters lists: those with games, and any with a
+ *  filter of its own (its games may come back). */
+export function displayFilterSystems<S extends { id: string; gameCount: number }>(
+  systems: S[],
+  list: { system: string; filter: string }[],
+): S[] {
+  return systems.filter((s) => s.gameCount > 0 || systemFilter(list, s.id) !== "SHARP");
+}
+
 /** The filter chosen for a system in the server's list (`displayFilters`): Sharp if none. */
 export function systemFilter(list: { system: string; filter: string }[], system: string): FilterMode {
   return filterMode(list.find((f) => f.system === system)?.filter);

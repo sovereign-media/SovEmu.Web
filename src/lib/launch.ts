@@ -70,10 +70,24 @@ const NETWORK = { from: 0.85, to: 0.97 };
  */
 export function describeConnecting(waitedMs: number, attempt = 0): LaunchView {
   const seconds = Math.floor(waitedMs / 1000);
-  const parts: string[] = [];
-  if (seconds >= 3) parts.push(`${seconds} s`);
-  if (waitedMs >= NO_PICTURE_HINT_MS) parts.push("Escape opens the menu");
-  return { label: attempt > 0 ? "Reconnecting" : "Connecting", detail: parts.join(" · "), fraction: NETWORK.from };
+  return {
+    label: attempt > 0 ? "Reconnecting" : "Connecting",
+    detail: seconds >= 3 ? `${seconds} s` : "",
+    fraction: creep(NETWORK.from, CONNECTING.to, waitedMs, CONNECTING.creepMs),
+  };
+}
+
+/**
+ * How far the bar creeps while connecting, and how fast: a little, so it never looks stuck, and
+ * never into the check of the connection's stretch, which starts again from `NETWORK.from`.
+ * Likewise while waiting for the first picture, which can take a BIOS's boot. The Android app's.
+ */
+const CONNECTING = { to: 0.88, creepMs: 3000 };
+const PICTURE = { to: 0.995, creepMs: 8000 };
+
+/** `from`, eased towards `to` over `waitedMs`: most of the way in a few `creepMs`, never quite there. */
+export function creep(from: number, to: number, waitedMs: number, creepMs: number): number {
+  return from + (to - from) * (1 - Math.exp(-Math.max(0, waitedMs) / creepMs));
 }
 
 /**
@@ -90,7 +104,7 @@ export const CONNECT_TIMEOUT_MS = 15_000;
 export function describeConnectionFailed(): LaunchView {
   return {
     label: "Could not connect to the game",
-    detail: "The server's game ports may be unreachable from here · Escape opens the menu",
+    detail: "The server's game ports may be unreachable from here",
     fraction: 0,
   };
 }
@@ -120,7 +134,11 @@ export function describeFirstPicture(waitedMs: number): LaunchView {
   const parts: string[] = [];
   if (seconds >= 3) parts.push(`${seconds} s`);
   if (waitedMs >= NO_PICTURE_HINT_MS) parts.push("still no picture: Escape opens the menu");
-  return { label: "Starting the game", detail: parts.join(" · "), fraction: NETWORK.to };
+  return {
+    label: "Starting the game",
+    detail: parts.join(" · "),
+    fraction: creep(NETWORK.to, PICTURE.to, waitedMs, PICTURE.creepMs),
+  };
 }
 
 /** The loading screen's background: a picture, and how it is drawn. */

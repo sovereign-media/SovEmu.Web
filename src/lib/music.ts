@@ -1,0 +1,159 @@
+// Background music for the menus, as every client plays it: the server's tracks (`menuMusic`,
+// signed `/media/music/…` URLs; no client ships its own), shuffled, one after another
+// (reshuffled after the last). Fades in when the menus want it and out when they don't (a game,
+// the screensaver, a hidden page, the switch turned off), keeping its place in the track. A
+// browser plays sound only after the page has been used, so a wish to play before then waits for
+// the first press or click.
+
+/** A track as the server lists it: its id stays the same while its signed URL is renewed. */
+export type Track = { id: string; url: string };
+
+/** Under the game's own sounds: background, not foreground. */
+const VOLUME = 0.5;
+const FADE_MS = 600;
+const STEPS = 20;
+
+function shuffled<T>(items: T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** The order the tracks play in: shuffled, then shuffled again after the last. */
+export class Playlist {
+  private order: string[] = [];
+  private at = 0;
+  private urls = new Map<string, string>();
+
+  constructor(private readonly random: () => number = Math.random) {}
+
+  /** The server's list, read again: renewed URLs are taken as they are; a list of other tracks
+   *  starts a new order. */
+  set(tracks: Track[]) {
+    this.urls = new Map(tracks.map((t) => [t.id, t.url]));
+    const ids = tracks.map((t) => t.id);
+    const same = ids.length === this.order.length && ids.every((id) => this.order.includes(id));
+    if (same) return;
+    this.order = shuffled(ids, this.random);
+    this.at = 0;
+  }
+
+  get size() {
+    return this.order.length;
+  }
+
+  /** The URL of the track to play now; null with no tracks. */
+  current(): string | null {
+    const id = this.order[this.at];
+    return id === undefined ? null : (this.urls.get(id) ?? null);
+  }
+
+  /** Moves on to the next track, reshuffling after the last. */
+  advance() {
+    if (!this.order.length) return;
+    this.at = (this.at + 1) % this.order.length;
+    if (this.at === 0) this.order = shuffled(this.order, this.random);
+  }
+}
+
+export class MenuMusic {
+  private readonly playlist = new Playlist();
+  private failures = 0;
+  private audio: HTMLAudioElement | null = null;
+  private wanted = false;
+  private fade = 0;
+  private waitingForGesture = false;
+
+  /** The server's tracks (its list, read again: the same tracks with renewed URLs). The one
+   *  playing goes on; a later one starts from its new URL. */
+  setTracks(tracks: Track[]) {
+    this.playlist.set(tracks);
+    this.failures = 0;
+    if (this.wanted && !this.audio) this.resume();
+  }
+
+  /** Whether the menus want music now: fades in or out to match. */
+  play(on: boolean) {
+    if (on === this.wanted) return;
+    this.wanted = on;
+    if (on) this.resume();
+    else this.fadeTo(0, true);
+  }
+
+  /** Stops for good (the page is going). */
+  close() {
+    clearInterval(this.fade);
+    this.audio?.pause();
+    this.audio = null;
+    this.wanted = false;
+    this.unwait();
+  }
+
+  private resume() {
+    const url = this.playlist.current();
+    if (!this.audio && !url) return;
+    const audio = this.audio ?? this.start(url!);
+    audio.play().then(
+      () => this.fadeTo(VOLUME),
+      // Not allowed yet (nothing on the page has been pressed): try again at the first press.
+      () => this.wait(),
+    );
+  }
+
+  private start(url: string): HTMLAudioElement {
+    const audio = new Audio(url);
+    audio.volume = 0;
+    const next = () => {
+      if (this.audio !== audio) return;
+      this.audio = null;
+      this.playlist.advance();
+      if (this.wanted) this.resume();
+    };
+    audio.onended = next;
+    audio.onplaying = () => (this.failures = 0);
+    // A track that cannot play (removed from the server, its URL expired): the next one, until
+    // every track has failed in a row; the server's list, read again, tries them afresh.
+    audio.onerror = () => {
+      if (++this.failures < this.playlist.size) return next();
+      if (this.audio === audio) this.audio = null;
+    };
+    this.audio = audio;
+    return audio;
+  }
+
+  private readonly gesture = () => {
+    this.unwait();
+    if (this.wanted) this.resume();
+  };
+
+  private wait() {
+    if (this.waitingForGesture) return;
+    this.waitingForGesture = true;
+    for (const type of ["pointerdown", "keydown"]) addEventListener(type, this.gesture, { capture: true });
+  }
+
+  private unwait() {
+    if (!this.waitingForGesture) return;
+    this.waitingForGesture = false;
+    for (const type of ["pointerdown", "keydown"]) removeEventListener(type, this.gesture, { capture: true });
+  }
+
+  /** Ramps the volume to `target` over FADE_MS; at silence, pauses (keeping its place) if `pause`. */
+  private fadeTo(target: number, pause = false) {
+    clearInterval(this.fade);
+    const audio = this.audio;
+    if (!audio) return;
+    const from = audio.volume;
+    let step = 0;
+    this.fade = window.setInterval(() => {
+      step++;
+      audio.volume = Math.min(1, Math.max(0, from + ((target - from) * step) / STEPS));
+      if (step < STEPS) return;
+      clearInterval(this.fade);
+      if (pause && target === 0) audio.pause();
+    }, FADE_MS / STEPS);
+  }
+}

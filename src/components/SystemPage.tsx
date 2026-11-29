@@ -118,7 +118,10 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
         {/* "1994 · 2 players", the release first in amber: the Android app's caption. */}
         <p className="truncate text-xs text-slate-400">
           {game.release && <span className="font-medium text-amber-200/90">{game.release} · </span>}
-          {[game.releaseDate?.slice(0, 4), players !== null && players >= 2 ? `${players} players` : null]
+          {[
+            game.releaseDate?.slice(0, 4) || game.tags[0] || system.short,
+            players !== null && players >= 2 ? `${players} players` : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </p>

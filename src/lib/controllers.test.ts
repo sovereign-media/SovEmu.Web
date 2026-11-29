@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   boundTo,
   Capture,
+  canReset,
   DEFAULT_KEYS,
   DEFAULT_PAD,
   defaultMapping,
@@ -188,5 +189,17 @@ describe("stick directions", () => {
     expect(leftStickBound({ ...DEFAULT_PAD })).toBe(false);
     expect(leftStickBound({ ...DEFAULT_PAD, ls_left: "L" })).toBe(true);
     expect(leftStickBound({ rs_up: "X" })).toBe(false);
+  });
+});
+
+describe("canReset", () => {
+  it("offers a reset only of the user's own mapping in the scope shown", () => {
+    // Resetting from a system's page when only the every-system mapping shows through would
+    // remove a mapping the page is not about; an admin's default is not the user's to remove.
+    expect(canReset({ system: "nes", source: "USER" }, "system")).toBe(true);
+    expect(canReset({ system: null, source: "USER" }, "system")).toBe(false);
+    expect(canReset({ system: null, source: "USER" }, "all")).toBe(true);
+    expect(canReset({ system: "nes", source: "DEFAULT" }, "system")).toBe(false);
+    expect(canReset(null, "all")).toBe(false);
   });
 });

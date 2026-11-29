@@ -1,63 +1,36 @@
-// The player: a splash while the session starts (Continue / Start over when there is an auto
-// save), then the stream full-screen, with an in-game menu on Escape, the gamepad's Home button,
-// or Select+Start. The menu saves and loads states into slots with screenshots.
+// The player, as the Android app's (Player.kt): the loading screen while the session starts
+// (Continue / Start over in the bar's place when there is an auto save), then the stream
+// full-screen, with an in-game menu on Escape, the gamepad's Home button, or Select+Start: a
+// panel over the paused game in the loading screen's overlay. Its pages save and load states
+// into slots with screenshots, change disc and display filter; Cheats is a page in the panel, and
+// Controllers a screen of its own over the game.
 //
 // The session, input, display filter and menu stack are the framework-free classes in
 // src/lib/; this component sets them up once and renders their state.
 
 import {
   Activity,
-  ArrowLeft,
   Check,
-  CircleAlert,
   Disc3,
   Gamepad2,
   History,
-  Keyboard,
   LogOut,
   type LucideIcon,
-  MonitorCog,
+  Monitor,
   Play,
-  Plus,
   RotateCcw,
   Sparkles,
-  ToggleLeft,
-  ToggleRight,
-  Trash2,
-  Users,
 } from "lucide-react";
-import { type SubmitEvent, useCallback, useEffect, useReducer, useRef, useState } from "react";
-import {
-  AUTO_SLOT,
-  api,
-  type Cheat,
-  type ControllerMappingList,
-  type Game,
-  type PadLayout,
-  type SaveSlot,
-  type SessionInfo,
-  type SystemControls,
-  type SystemSummary,
-} from "../../lib/api";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ambient } from "../../lib/ambient";
+import { AUTO_SLOT, api, type Game, type SaveSlot, type SessionInfo, type SystemSummary } from "../../lib/api";
 import { clientCapabilities } from "../../lib/capabilities";
 import { clientName, reportClientEvent } from "../../lib/clientEvents";
-import {
-  defaultMapping,
-  diagramKey,
-  inputLabel,
-  KEYBOARD,
-  type Mapping,
-  PAD_BUTTONS,
-  rebind,
-  stickRow,
-  toBindings,
-  toMapping,
-} from "../../lib/controllers";
 import { invalidate, q, queryClient } from "../../lib/data";
 import { type Decoration, parseAspect, shouldFrame, windowInsets } from "../../lib/decoration";
 import { FILTERS, type FilterMode, filterLabel, systemFilter, VideoFilter, withFilter } from "../../lib/filter";
-import { go } from "../../lib/go";
-import { captureInput, InputState, touchControlsWanted } from "../../lib/input";
+import { goBack } from "../../lib/go";
+import { InputState, touchControlsWanted } from "../../lib/input";
 import { LatencyHistory, type LatencyPoint, twoColumns } from "../../lib/latency";
 import {
   CONNECT_TIMEOUT_MS,
@@ -77,44 +50,43 @@ import { networkLabel } from "../../lib/link";
 import { type Menu, type MenuItem, MenuStack } from "../../lib/menu";
 import { listenNav } from "../../lib/nav";
 import type { QualityNotice } from "../../lib/pipeline";
-import { type ButtonName, type Link, MAX_PORTS } from "../../lib/protocol";
+import type { ButtonName, Link } from "../../lib/protocol";
 import { Session } from "../../lib/session";
 import { type StatItem, StatsSampler } from "../../lib/stats";
 import { ago } from "../../lib/time";
-import { PadDiagram } from "../PadDiagram";
 import Shell from "../Shell";
-import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
-import { Dialog, Field, inputClass, Progress } from "../ui/primitives";
 import { useToast } from "../ui/toast";
-import { LatencyGraph } from "./LatencyGraph";
-import { type LoadingProgress, LoadingScreen } from "./LoadingScreen";
+import { CheatsPage } from "./CheatsPage";
+import { ControllersPage } from "./ControllersPage";
+import { GameOverlay, releaseYear } from "./GameOverlay";
+import { GRAPH_KEY, LatencyGraph } from "./LatencyGraph";
+import { type LoadingProgress, LoadingScreen, type StartChoice } from "./LoadingScreen";
 import { QualityChip } from "./QualityChip";
 import { TouchController } from "./TouchController";
+import { usePadFocus } from "./usePadFocus";
 
+// The game menu's icons are the Android app's (Player.kt), so both menus read the same.
 const ICONS: Record<string, LucideIcon> = {
-  play: Play,
-  restart: RotateCcw,
-  back: ArrowLeft,
-  // The game menu's icons are the Android app's (Player.kt), so both menus read the same.
   resume: Play,
   save: Check,
   load: History,
   cheats: Sparkles,
   controls: Gamepad2,
-  display: MonitorCog,
+  display: Monitor,
   reset: RotateCcw,
   stats: Activity,
   quit: LogOut,
-  add: Plus,
-  on: ToggleRight,
-  off: ToggleLeft,
-  remove: Trash2,
-  button: Gamepad2,
-  keyboard: Keyboard,
-  players: Users,
   disc: Disc3,
+  check: Check,
 };
+
+/** Whether the stats overlay is on, kept across games as the Android app keeps it. */
+const STATS_KEY = "sovemu.stats";
+const statsWanted = () => typeof localStorage !== "undefined" && localStorage.getItem(STATS_KEY) === "1";
+
+/** A page of the in-game menu drawn by its own component rather than the menu stack. */
+type Page = "cheats" | "controllers";
 
 const SLOTS = [1, 2, 3, 4];
 /** Systems whose picture keeps its own shape rather than a TV's 4:3: the handhelds, and the
@@ -134,7 +106,6 @@ const HANDHELDS = new Set([
 ]);
 /** How to leave a start that is slow, stuck or failed: the Android app's hint, for a browser. */
 const MENU_HINT = "Menu: Esc / Select+Start";
-const player = (port: number) => `Player ${port + 1}`;
 
 interface Loaded {
   game: Game;
@@ -179,15 +150,23 @@ function Player() {
   const screen = useScreen();
   /** How the picture is drawn: through the canvas (a filter), else the video element, sharp or not. */
   const [drawn, setDrawn] = useState({ canvas: false, pixelated: true });
-  const [stats, setStats] = useState<StatItem[] | null>(null);
+  const [stats, setStats] = useState<StatItem[] | null>(() => (statsWanted() ? [] : null));
   /** The worker changed the stream's quality: the notice at the top of the screen, for a moment. */
   const [quality, setQuality] = useState<QualityNotice | null>(null);
   // The graph's last minute, a copy of `history`'s points per sample so React redraws it.
-  const [graph, setGraph] = useState<{ points: LatencyPoint[]; max: number }>({ points: [], max: 50 });
-  // Adding a cheat: a form, while which menus ignore the pad.
-  const [cheatForm, setCheatForm] = useState<null | ((code: string, description: string) => void)>(null);
-  const formOpen = useRef(false);
-  formOpen.current = cheatForm !== null;
+  const [graph, setGraph] = useState<{ points: LatencyPoint[]; max: number; audioMax: number | null }>({
+    points: [],
+    max: 50,
+    audioMax: null,
+  });
+  /** Continue or Start over, asked on the loading screen when there is an auto save. */
+  const [choice, setChoice] = useState<StartChoice | null>(null);
+  /** Cheats (in the menu's panel) or Controllers (over the game), while which the stack ignores the pad. */
+  const [page, setPage] = useState<Page | null>(null);
+  const pageOpen = useRef<Page | null>(null);
+  pageOpen.current = page;
+  const choosing = useRef(false);
+  choosing.current = choice !== null;
   // On-screen controls: wanted on a touch screen with no pad or keyboard (the Android app's rule).
   const [touch, setTouch] = useState(false);
   const inputs = useRef<InputState | null>(null);
@@ -198,8 +177,7 @@ function Player() {
     const stack = menus.current!;
     let info: SessionInfo | null = null;
     let session: Session | null = null;
-    let capturing = false;
-    let statsOn = false;
+    let statsOn = statsWanted();
     let qualityTimer = 0;
     let polling = true;
     let everConnected = false;
@@ -249,14 +227,6 @@ function Player() {
         .then(played);
     };
     let cleanup = () => {};
-    /** This game's system, its buttons and pad, the controllers' pads, and the every-system mappings. */
-    let pads: {
-      system: string;
-      short: string;
-      controls: SystemControls | null;
-      layouts: PadLayout[];
-      everywhere: ControllerMappingList;
-    } = { system: "", short: "", controls: null, layouts: [], everywhere: [] };
 
     void (async () => {
       const [game, systems, initialSlots, iceServers] = await Promise.all([
@@ -267,22 +237,12 @@ function Player() {
         queryClient.fetchQuery(q.iceServers()),
       ]);
       if (stopped) return;
-      // The mappings in force on this system (and on every system, for the controls menu), and
-      // the pads to draw there.
-      const [mappings, everywhere, controls, filters] = await Promise.all([
+      // The mappings in force on this system (the controllers page edits them), and its filter.
+      const [mappings, filters] = await Promise.all([
         queryClient.fetchQuery(q.controllerMappings(game.system)).catch(() => []),
-        queryClient.fetchQuery(q.controllerMappings(null)).catch(() => []),
-        queryClient.fetchQuery(q.systemControls(game.system)).catch(() => null),
         queryClient.fetchQuery(q.displayFilters()).catch(() => []),
       ]);
       if (stopped) return;
-      pads = {
-        system: game.system,
-        short: systems.find((s) => s.id === game.system)?.short ?? game.system,
-        controls: controls?.controls ?? null,
-        layouts: controls?.layouts ?? [],
-        everywhere,
-      };
       const system = systems.find((s) => s.id === game.system);
       document.title = `${game.title} · SovEmu`;
       setLoaded({ game, system, decoration: game.decoration ?? null });
@@ -337,6 +297,7 @@ function Player() {
       });
 
       async function begin(slot: number | null) {
+        setChoice(null);
         if (slot !== null) setSaveShot(initialSlots.find((x) => x.slot === slot)?.screenshotUrl ?? null);
         let s: SessionInfo;
         try {
@@ -476,7 +437,8 @@ function Player() {
           await api.stopSession(info.id).catch(() => {});
           void played();
         }
-        go(`/system/?id=${encodeURIComponent(game.system)}`);
+        // Back to where the game was opened from (Home, or the system's games), as the Android app.
+        goBack(`/system/?id=${encodeURIComponent(game.system)}`);
       }
 
       // --- Menus
@@ -542,23 +504,24 @@ function Player() {
         });
       }
 
+      // The Android app marks the filter in use with a check, and says only its name once chosen.
       const filterMenu = () =>
         stack.push({
           title: "Display filter",
           items: FILTERS.map(({ mode, label }) => ({
             label,
-            detail: mode === filterMode ? "Selected" : "",
+            icon: mode === filterMode ? "check" : "",
             run: async () => {
               // Shown at once; kept for the system, on every client, once the server has it.
               const before = filterMode;
               showFilter(mode);
               stack.close();
               try {
-                await api.setDisplayFilter(pads.system, mode);
+                await api.setDisplayFilter(game.system, mode);
                 queryClient.setQueryData(q.displayFilters().queryKey, (list) =>
-                  withFilter(list ?? [], pads.system, mode),
+                  withFilter(list ?? [], game.system, mode),
                 );
-                toast(`${label}: for every ${pads.short} game`);
+                toast(label);
               } catch (e) {
                 showFilter(before);
                 toast(`Could not keep the filter: ${(e as Error).message}`);
@@ -567,205 +530,12 @@ function Player() {
           })),
         });
 
-      // Controls: every connected device with its player; choosing one remaps it. Mappings are
-      // the user's, per controller model, saved on the server (docs/CONTROLLERS.md).
-      const controlsMenu = (): Menu => ({
-        title: "Controllers: choose one to remap it",
-        items: input.devices().map((d) => ({
-          label: d.info.name,
-          icon: d.key === KEYBOARD ? "keyboard" : "button",
-          detail: player(d.port),
-          run: () => stack.push(deviceMenu(d.key)),
-        })),
-      });
-
-      /** Which mappings a device's menu edits: this system's, or every system's. */
-      const scopes = new Map<string, "system" | "all">();
-
-      const deviceMenu = (key: string): Menu => {
-        const device = input.devices().find((d) => d.key === key);
-        if (!device) {
-          return {
-            title: "That controller is no longer connected",
-            items: [{ label: "Back", icon: "back", run: () => stack.pop() }],
-          };
-        }
-        const { id, name, family } = device.info;
-        const keyboard = key === KEYBOARD;
-        const labels = keyboard ? null : family;
-        const scope = scopes.get(key) ?? "system";
-        const onSystem = scope === "system";
-        const forSystem = (m: { controller: string }) => m.controller === id;
-        // The mapping being edited: in force on this system, or the every-system one.
-        const current = onSystem ? input.inForce(id) : (pads.everywhere.find(forSystem) ?? null);
-        const mapping: Mapping = current ? toMapping(current.bindings) : defaultMapping(id);
-        const where = !current
-          ? "Built-in default"
-          : current.source !== "USER"
-            ? current.system
-              ? `Default for ${pads.short}`
-              : "Default"
-            : current.system
-              ? `Yours for ${pads.short}`
-              : "Yours for all systems";
-        const refresh = async () => {
-          const [here, all] = await Promise.all([api.controllerMappings(pads.system), api.controllerMappings(null)]);
-          input.setMappings(here);
-          pads.everywhere = all;
-        };
-        const save = async (next: Mapping | null) => {
-          try {
-            const system = onSystem ? pads.system : null;
-            if (next) await api.saveControllerMapping(id, system, name, toBindings(next));
-            else await api.resetControllerMapping(id, system);
-            void invalidate(["controllerMappings"]);
-            await refresh();
-          } catch (e) {
-            toast(`Not saved: ${(e as Error).message}`);
-          }
-        };
-        const buttons: [ButtonName, string][] =
-          onSystem && pads.controls ? pads.controls.buttons.map((b) => [b.button, b.label]) : PAD_BUTTONS;
-        const controllerPad = keyboard ? null : (pads.layouts.find((l) => l.id === family) ?? null);
-        return {
-          title: `Remap ${name}`,
-          diagrams: { system: onSystem ? pads.controls?.layout : null, controller: controllerPad },
-          items: [
-            {
-              label: onSystem ? `For ${pads.short} only` : "For all systems",
-              icon: "controls",
-              detail: `In force: ${where} · choose to change`,
-              run: () => {
-                scopes.set(key, onSystem ? "all" : "system");
-                stack.replace(deviceMenu(key));
-              },
-            },
-            {
-              label: "Player",
-              icon: "players",
-              detail: `${player(device.port)}: choose to change`,
-              run: () => {
-                input.setPort(key, (device.port + 1) % MAX_PORTS);
-                stack.replace(deviceMenu(key));
-              },
-            },
-            ...buttons.map(([button, label]) => {
-              const inputs = Object.entries(mapping)
-                .filter(([, b]) => b === button)
-                .map(([i]) => i);
-              return {
-                label,
-                icon: "button",
-                detail: inputs.map((i) => inputLabel(i, labels)).join(", ") || "Not bound",
-                highlight: { system: [button], controller: inputs.map(diagramKey) },
-                run: async () => {
-                  capturing = true;
-                  toast(
-                    `Press ${keyboard ? "a key" : `a button on ${name}`} for ${label} · tap ${keyboard ? "Escape" : "Back"} to cancel, hold it to bind it`,
-                  );
-                  const pressed = await captureInput(key);
-                  // Let the press that bound the button finish before menus react again.
-                  setTimeout(() => (capturing = false), 250);
-                  if (pressed) await save(rebind(mapping, pressed, button));
-                  stack.replace(deviceMenu(key));
-                },
-              };
-            }),
-            // The system's analog controls: always their own stick, so shown but not rebound.
-            ...(onSystem && !keyboard ? (pads.controls?.sticks ?? []) : []).map((s) => {
-              const stick = stickRow(s.stick);
-              return {
-                label: s.label,
-                icon: "button",
-                detail: `${stick.name} · sticks are not remapped`,
-                highlight: { system: [s.key], controller: [stick.diagramKey] },
-                run: () => toast(`${s.label} is always the ${stick.name.toLowerCase()}`),
-              };
-            }),
-            {
-              label: onSystem ? `Reset ${pads.short}'s controls` : "Reset all systems' controls",
-              icon: "reset",
-              disabled: current?.source !== "USER" || (onSystem && !current.system),
-              run: async () => {
-                await save(null);
-                stack.replace(deviceMenu(key));
-                toast(
-                  `${name}: ${onSystem ? `${pads.short} back to your controls for all systems, or the default` : "back to the default"}`,
-                );
-              },
-            },
-          ],
-        };
-      };
-
-      const removeCheatMenu = (cheats: Cheat[]) =>
-        stack.push({
-          title: "Remove a cheat",
-          items: cheats.map((c) => ({
-            label: c.description || c.code,
-            icon: "remove",
-            detail: c.description ? c.code : "",
-            run: async () => {
-              try {
-                await api.deleteCheat(gameId, c.id);
-                toast("Cheat removed");
-              } catch (e) {
-                toast(`Could not remove: ${(e as Error).message}`);
-              }
-              stack.pop();
-              await cheatsMenu(true);
-            },
-          })),
-        });
-
-      async function cheatsMenu(replace = false) {
-        const cheats = await api.cheats(gameId);
-        const menu: Menu = {
-          title: cheats.length ? "Cheats: choose one to turn it on or off" : "Cheats",
-          items: [
-            ...cheats.map((c) => ({
-              label: c.description || c.code,
-              icon: c.enabled ? "on" : "off",
-              detail: c.description ? c.code : "",
-              run: async () => {
-                await api.setCheat(gameId, c.id, !c.enabled);
-                await cheatsMenu(true);
-              },
-            })),
-            {
-              label: "Add a cheat…",
-              icon: "add",
-              detail: "Game Genie, Pro Action Replay or the core's own format",
-              run: () =>
-                setCheatForm(() => async (code: string, description: string) => {
-                  setCheatForm(null);
-                  try {
-                    await api.addCheat(gameId, code, description);
-                    toast("Cheat added");
-                  } catch (e) {
-                    toast(`Could not add: ${(e as Error).message}`);
-                  }
-                  await cheatsMenu(true);
-                }),
-            },
-            // The Android app removes a cheat with a button on its row; a menu row has one
-            // action, so removing is a page of its own.
-            ...(cheats.length
-              ? [{ label: "Remove a cheat…", icon: "remove", run: () => removeCheatMenu(cheats) }]
-              : []),
-          ],
-        };
-        if (replace) stack.replace(menu);
-        else stack.push(menu);
-      }
-
       // A multi-disc game: the discs, the one in the tray marked; picking another swaps it.
       const discMenu = (): Menu => ({
         title: "Change disc",
         items: Array.from({ length: info?.discs ?? 1 }, (_, i) => i + 1).map((n) => ({
-          label: `Disc ${n}`,
+          label: info?.disc === n ? `Disc ${n} · in the console` : `Disc ${n}`,
           icon: "disc",
-          detail: info?.disc === n ? "In the console" : "",
           run: async () => {
             if (!info) return;
             try {
@@ -780,9 +550,9 @@ function Player() {
         })),
       });
 
+      // The main page has no heading: the game's title is the overlay's, top left.
       const gameMenu = (): Menu => ({
-        title: game.title,
-        badge: true,
+        title: "",
         items: [
           { label: "Resume", icon: "resume", run: () => stack.close() },
           { label: "Save state", icon: "save", run: saveMenu },
@@ -790,21 +560,29 @@ function Player() {
           ...((info?.discs ?? 1) > 1
             ? [
                 {
-                  label: "Change disc",
+                  label: `Change disc · disc ${info?.disc} of ${info?.discs}`,
                   icon: "disc",
-                  detail: `Disc ${info?.disc} of ${info?.discs}`,
                   run: () => stack.push(discMenu()),
                 },
               ]
             : []),
-          { label: "Cheats", icon: "cheats", run: () => cheatsMenu() },
-          { label: "Controllers", icon: "controls", run: () => stack.push(controlsMenu()) },
+          { label: "Cheats", icon: "cheats", run: () => setPage("cheats") },
+          {
+            label: "Controllers",
+            icon: "controls",
+            // A screen of its own over the game, as the Android app's: the menu closes.
+            run: () => {
+              stack.close();
+              setPage("controllers");
+            },
+          },
           {
             label: "Display filter",
             icon: "display",
             detail: filterLabel(filterMode),
             run: filterMenu,
           },
+          // The web's own: the Android app has no Reset.
           {
             label: "Reset",
             icon: "reset",
@@ -818,44 +596,36 @@ function Player() {
             label: statsOn ? "Hide stats" : "Show stats",
             icon: "stats",
             detail: STATS_WARNING,
+            // Remembered for every game, and the menu stays open on its new label.
             run: () => {
               statsOn = !statsOn;
+              localStorage.setItem(STATS_KEY, statsOn ? "1" : "0");
+              if (!statsOn) history.clear();
               setStats(statsOn ? [] : null);
-              stack.close();
+              stack.replace(gameMenu());
             },
           },
           { label: "Quit game", icon: "quit", divider: true, run: quit },
         ],
       });
 
-      // The splash: continue from the auto save when there is one.
+      // Chosen already on the game list: no question. Otherwise, with an auto save, Continue or
+      // Start over on the loading screen; with none, the game starts at once.
       const auto = initialSlots.find((s) => s.slot === AUTO_SLOT);
-      stack.push({
-        title: auto ? "Welcome back" : "Ready",
-        badge: true,
-        onBack: () => void quit(),
-        items: auto
-          ? [
-              {
-                label: "Continue",
-                icon: "play",
-                detail: `Auto save, ${ago(auto.savedAt)}`,
-                image: auto.screenshotUrl ?? "",
-                run: () => begin(AUTO_SLOT),
-              },
-              { label: "Start over", icon: "restart", run: () => begin(null) },
-              { label: "Back", icon: "back", run: quit },
-            ]
-          : [
-              { label: "Start", icon: "play", run: () => begin(null) },
-              { label: "Back", icon: "back", run: quit },
-            ],
-      });
-
-      // Chosen already on the game list: skip the question.
       if (slot !== null && hasSlot(slot)) void begin(slot);
       else if (chosen === "continue" && auto) void begin(AUTO_SLOT);
-      else if (chosen === "new" || chosen === "continue" || slot !== null) void begin(null);
+      else if (chosen !== null || !auto) void begin(null);
+      else {
+        setSaveShot(auto.screenshotUrl ?? null);
+        setChoice({
+          onContinue: () => void begin(AUTO_SLOT),
+          onStartOver: () => {
+            setSaveShot(null);
+            void begin(null);
+          },
+          onBack: () => void quit(),
+        });
+      }
 
       // Menu navigation. While playing with no menu open, game keys must not drive menus.
       // Escape both opens the menu and means Back: the press that opened it must not also
@@ -863,13 +633,19 @@ function Player() {
       let swallowBack = false;
       const nav = listenNav((action) => {
         if (action === "back" && swallowBack) return void (swallowBack = false);
-        if (capturing || formOpen.current || (session && !stack.open)) return;
+        // A page (cheats, controllers) or the start's question drives its own focus.
+        if (pageOpen.current || choosing.current) return;
+        // Before the game is up there is nothing to resume: Back leaves, as on Android.
+        if (action === "back" && !session && !stack.open) return void quit();
+        if (session && !stack.open) return;
         stack.handle(action);
       });
 
+      // Whether something is over the game: the menu, or one of its pages.
+      const covered = () => stack.open || pageOpen.current !== null;
       // Opening the menu while playing: Escape, gamepad Home, or Select+Start together.
       const onKey = (e: KeyboardEvent) => {
-        if (session && !stack.open && e.code === "Escape") {
+        if (session && !covered() && e.code === "Escape") {
           e.preventDefault();
           swallowBack = true;
           stack.push(gameMenu());
@@ -878,7 +654,7 @@ function Player() {
       addEventListener("keydown", onKey);
       // The on-screen controls' menu button: the way out of a game on a phone.
       openMenu.current = () => {
-        if (session && !stack.open) stack.push(gameMenu());
+        if (session && !covered()) stack.push(gameMenu());
       };
       let comboHeld = false;
       const watchPads = () => {
@@ -887,9 +663,9 @@ function Player() {
           const combo = [...(navigator.getGamepads?.() ?? [])].some(
             (p) => p && (p.buttons[16]?.pressed || (p.buttons[8]?.pressed && p.buttons[9]?.pressed)),
           );
-          if (combo && !comboHeld && !stack.open) stack.push(gameMenu());
+          if (combo && !comboHeld && !covered()) stack.push(gameMenu());
           comboHeld = combo;
-          session.suspended = stack.open;
+          session.suspended = covered();
         }
         requestAnimationFrame(watchPads);
       };
@@ -901,7 +677,7 @@ function Player() {
           // A picture that stops while playing (not paused in the menu) is worth a report.
           const frames = video.current?.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
           // Not before the first picture: the worker checks the connection first, sending none.
-          const stalled = everConnected && frames > 0 && !stack.open && frames === lastFrames;
+          const stalled = everConnected && frames > 0 && !covered() && frames === lastFrames;
           stalledFor = stalled ? stalledFor + 1 : 0;
           lastFrames = frames;
           if (stalledFor === STALL_SECONDS && info) {
@@ -909,12 +685,16 @@ function Player() {
           }
           // Sampled whether or not the overlay is open: the worker adapts the video bitrate to
           // how this client keeps up, and logs its view beside its own health lines.
-          const { items, numbers } = await sampler.sample(session);
+          const { items, numbers, audioMs } = await sampler.sample(session);
           session.sendStats({ ...numbers, client: clientName() });
           if (!statsOn) return;
           setStats(items);
-          history.push({ measured: numbers.input_to_frame_ms ?? NaN, estimate: numbers.estimate_ms ?? NaN });
-          setGraph({ points: [...history.points], max: history.scaleMax });
+          history.push({
+            measured: numbers.input_to_frame_ms ?? NaN,
+            estimate: numbers.estimate_ms ?? NaN,
+            audio: audioMs ?? NaN,
+          });
+          setGraph({ points: [...history.points], max: history.scaleMax, audioMax: history.audioScaleMax });
         }, 1000),
       );
 
@@ -957,19 +737,25 @@ function Player() {
 
   const stack = menus.current;
   const top = stack.current;
-  const failed = status !== "";
-  const diagrams =
-    top?.menu.diagrams && (top.menu.diagrams.system || top.menu.diagrams.controller) ? top.menu.diagrams : null;
-  const lit = top?.menu.items[top.index]?.highlight;
   const color = loaded?.system?.color ?? "#4169e1";
   const frame =
     loaded?.decoration && shouldFrame(screen.width, screen.height, parseAspect(aspect)) ? loaded.decoration : null;
-  const submitCheat = (e: SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const code = String(data.get("code")).trim();
-    if (code) cheatForm?.(code, String(data.get("description")).trim());
+  const overlay = {
+    title: loaded?.game.title ?? "",
+    rating: loaded?.game.rating ?? null,
+    system: loaded?.system?.name ?? loaded?.game.system ?? "",
+    year: releaseYear(loaded?.game.releaseDate),
+    network,
+    status: streamInfo,
   };
+  // The menu's panel shows over the game, and over the loading screen once a session is up.
+  const menuShown = !!top || page === "cheats";
+  // A paused game (a menu or page open over it) may have the screensaver over it, as on Android.
+  const paused = menuShown || page === "controllers";
+  useEffect(() => {
+    ambient.setGamePaused(paused);
+    return () => ambient.setGamePaused(false);
+  }, [paused]);
 
   return (
     <main className="fixed inset-0 grid place-items-center bg-black">
@@ -1017,184 +803,187 @@ function Player() {
         )}
       </div>
 
-      {/* The start, laid out as the Android app's (Player.kt's Splash): one column over the
-          system's colour and the game's art, the bar above what the start is doing, and how to
-          leave a start that is slow, stuck or failed. */}
+      {/* The start, laid out as the Android app's (Player.kt's Splash). */}
       {splash && (
         <LoadingScreen
-          title={loaded?.game.title ?? ""}
-          short={loaded?.system?.short ?? loaded?.game.system ?? ""}
+          {...overlay}
           color={color}
           background={loadingBackground(saveShot, loaded?.game.image, loaded?.game.cover ?? loaded?.game.thumb)}
           progress={progress}
           error={status}
-          status={streamInfo}
           hint={MENU_HINT}
-          network={network}
+          choice={choice}
+          covered={menuShown}
         />
       )}
 
-      {/* The menu stack: splash choices, in-game menu, slot pickers. Navigation is the stack's
-          (pad and keyboard through listenNav), so Radix's own Escape and outside clicks are off. */}
-      <Dialog
-        open={!!top && !cheatForm}
-        title={
-          top?.menu.badge && loaded?.system ? (
-            <span className="flex items-center gap-2.5">
-              <span
-                className="shrink-0 rounded-md px-2 py-1 text-xs font-black text-white"
-                style={{ background: color }}
-              >
-                {loaded.system.short}
-              </span>
-              <span className="truncate">{top.menu.title}</span>
-            </span>
-          ) : (
-            (top?.menu.title ?? "")
-          )
-        }
-        dim={playing}
-        className={diagrams ? "w-[56rem]" : undefined}
-        contentProps={{
-          onEscapeKeyDown: (e) => e.preventDefault(),
-          onInteractOutside: (e) => e.preventDefault(),
-          onOpenAutoFocus: (e) => e.preventDefault(),
-        }}
-      >
-        <div className={cn(diagrams && "grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
-          <ul
-            className="grid max-h-[70vh] content-start gap-1 overflow-y-auto"
-            role="listbox"
-            aria-label={top?.menu.title}
-          >
-            {top?.menu.items.map((item, i) => {
-              const Icon = item.icon ? ICONS[item.icon] : null;
-              const on = i === top.index;
-              return (
-                <li
-                  key={`${item.label}-${i}`}
-                  role="option"
-                  aria-selected={on}
-                  aria-disabled={item.disabled}
-                  onClick={() => stack.activate(i)}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5",
-                    // The Android app's highlight: the accent, not the system's colour.
-                    on ? "bg-accent/45" : "hover:bg-white/5",
-                    item.disabled && "cursor-default opacity-40",
-                    item.divider &&
-                      "relative mt-3 before:absolute before:inset-x-0 before:-top-2 before:h-px before:bg-white/10",
-                  )}
-                >
-                  {item.image !== undefined ? (
-                    <div className="pixelated grid h-12 w-16 shrink-0 place-items-center overflow-hidden rounded bg-black/50 text-xs text-slate-500">
-                      {item.image ? <img src={item.image} alt="" className="pixelated size-full object-cover" /> : "—"}
-                    </div>
-                  ) : (
-                    Icon && <Icon className="size-5 shrink-0 opacity-80" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="truncate text-lg">{item.label}</div>
-                    {item.detail && <div className="truncate text-xs text-slate-300">{item.detail}</div>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {/* The console's pad and the player's controller, the selected button lit on both. */}
-          {diagrams && (
-            <div className="hidden content-start gap-3 md:grid" aria-hidden>
-              {diagrams.system && (
-                <PadDiagram
-                  layout={diagrams.system}
-                  highlight={lit?.system}
-                  color={color}
-                  caption={`${loaded?.system?.short ?? ""} pad`}
-                />
-              )}
-              {diagrams.controller && (
-                <PadDiagram
-                  layout={diagrams.controller}
-                  highlight={lit?.controller}
-                  color={color}
-                  caption="Your controller"
-                />
-              )}
-            </div>
-          )}
+      {/* The in-game menu: a panel centred in the loading screen's overlay, over the paused game.
+          Navigation is the stack's (pad and keyboard through listenNav); Cheats is a page of its
+          own in the same panel. */}
+      {menuShown && loaded && (
+        <GameOverlay {...overlay}>
+          <MenuPanel
+            stack={stack}
+            cheats={page === "cheats" ? loaded.game.id : null}
+            onCheatsBack={() => setPage(null)}
+          />
+        </GameOverlay>
+      )}
+
+      {page === "controllers" && (
+        <div className="absolute inset-0 grid place-items-center bg-black/55">
+          <ControllersPage input={inputs.current} system={loaded?.game.system ?? null} onClose={() => setPage(null)} />
         </div>
-      </Dialog>
+      )}
 
-      <Dialog
-        open={!!cheatForm}
-        onOpenChange={(open) => !open && setCheatForm(null)}
-        title="Add a cheat"
-        className="w-[28rem] p-5"
-      >
-        <form onSubmit={submitCheat} className="grid gap-4 px-3 pb-2">
-          <Field label="Cheat code">
-            <input
-              name="code"
-              required
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              className={cn(inputClass, "font-mono")}
-            />
-          </Field>
-          <Field label="What does it do? (optional)">
-            <input name="description" autoComplete="off" className={inputClass} />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setCheatForm(null)}>
-              Cancel
-            </Button>
-            <Button type="submit">
-              <Plus /> Add
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* Hidden while a menu is open: the menu is touched directly, and a held button is let go. */}
-      {touch && playing && !splash && !top && <TouchController onButton={onTouch} onMenu={() => openMenu.current()} />}
+      {/* Shown once the session is ready, before the first picture (some games wait for a
+          button); hidden while a menu is open: the menu is touched directly, and a held button
+          is let go. */}
+      {touch && playing && !top && !page && <TouchController onButton={onTouch} onMenu={() => openMenu.current()} />}
 
       {quality && <QualityChip notice={quality} />}
 
-      {stats && (
-        <div className="pointer-events-none absolute top-4 left-4 w-max max-w-[calc(100%-2rem)] rounded-lg bg-black/70 px-3 py-2 font-mono text-xs">
-          {/* Two columns, the first filled before the second, to keep the panel short. */}
-          <dl className="grid grid-cols-[auto_auto_auto_auto] gap-x-3 gap-y-0.5">
-            {twoColumns(stats).map(([left, right]) => (
-              <div key={left.label} className="contents">
-                <dt className="text-slate-400">{left.label}</dt>
-                <dd className="pr-3 text-right whitespace-nowrap tabular-nums">{left.value}</dd>
-                {right ? (
-                  <>
-                    <dt className="text-slate-400">{right.label}</dt>
-                    <dd className="text-right whitespace-nowrap tabular-nums">{right.value}</dd>
-                  </>
-                ) : (
-                  <div className="col-span-2" />
-                )}
-              </div>
-            ))}
-          </dl>
-          <LatencyGraph points={graph.points} capacity={60} max={graph.max} />
-          <p className="mt-1 font-sans text-[10px] text-slate-400">
-            <span className="text-sky-300">━</span> measured button→frame <span className="text-slate-400">━</span>{" "}
-            estimated button→pixel, last minute. {STATS_WARNING}
-          </p>
-        </div>
-      )}
+      {stats && <StatsOverlay stats={stats} graph={graph} />}
     </main>
   );
 }
 
-/** Shown where stats are turned on and on the overlay: they cost a little every second. */
+type MenuPanelProps = {
+  stack: MenuStack;
+  /** The game whose cheats the panel shows in place of the stack's page, or null. */
+  cheats: number | null;
+  onCheatsBack: () => void;
+};
+
+/**
+ * The menu's panel, as the Android app's: 360 px on the main page (which has no heading: the
+ * game is named top left), 480 px on the others, each headed by its name.
+ */
+function MenuPanel({ stack, cheats, onCheatsBack }: MenuPanelProps) {
+  const top = stack.current;
+  const panel = useRef<HTMLDivElement>(null);
+  usePadFocus(panel, { enabled: cheats !== null, onBack: onCheatsBack });
+  // The cheats page starts on its first control.
+  useEffect(() => {
+    if (cheats !== null) panel.current?.querySelector<HTMLElement>("[data-first]")?.focus();
+  }, [cheats]);
+  const heading = cheats !== null ? "Cheats" : top?.menu.title;
+  const main = cheats === null && !heading;
+  return (
+    <div
+      ref={panel}
+      role="dialog"
+      aria-label={heading || "Game menu"}
+      className={cn(
+        "grid max-h-full max-w-full gap-0.5 rounded-2xl border border-edge bg-panel p-3",
+        main ? "w-[360px]" : "w-[480px]",
+      )}
+    >
+      {heading && <h2 className="truncate p-2 font-bold">{heading}</h2>}
+      {cheats !== null ? (
+        <CheatsPage gameId={cheats} />
+      ) : (
+        <ul
+          className="grid max-h-[70vh] content-start gap-0.5 overflow-y-auto"
+          role="listbox"
+          aria-label={heading || "Game menu"}
+        >
+          {top?.menu.items.map((item, i) => (
+            <MenuRow key={`${item.label}-${i}`} item={item} on={i === top.index} onPick={() => stack.activate(i)} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+type MenuRowProps = { item: MenuItem; on: boolean; onPick: () => void };
+
+/** A row: an icon (or its space, so a list with one marked lines up), the label and a detail. */
+function MenuRow({ item, on, onPick }: MenuRowProps) {
+  const Icon = item.icon ? ICONS[item.icon] : null;
+  const slot = item.image !== undefined;
+  return (
+    <li
+      role="option"
+      aria-selected={on}
+      aria-disabled={item.disabled}
+      onClick={onPick}
+      className={cn(
+        "flex cursor-pointer items-center rounded-[10px] px-3",
+        slot ? "h-[72px] gap-3.5 px-2.5" : "min-h-11 gap-3",
+        // The Android app's highlight: the accent, not the system's colour.
+        on ? "bg-accent/45" : "hover:bg-white/5",
+        item.disabled && "cursor-default opacity-40",
+        item.divider && "relative mt-2.5 before:absolute before:inset-x-0 before:-top-1.5 before:h-px before:bg-edge",
+      )}
+    >
+      {slot ? (
+        <div className="pixelated h-14 shrink-0 overflow-hidden rounded-md border border-white/10 bg-black [aspect-ratio:4/3]">
+          {item.image && <img src={item.image} alt="" className="pixelated size-full object-cover" />}
+        </div>
+      ) : Icon ? (
+        <Icon className={cn("size-[18px] shrink-0", on ? "text-white" : "text-slate-400")} />
+      ) : (
+        <span className="size-[18px] shrink-0" />
+      )}
+      <div className={cn("min-w-0", item.detail && !slot && "py-1.5")}>
+        <div className={cn("truncate", slot && "font-semibold")}>{item.label}</div>
+        {item.detail && (
+          <div className={cn("truncate text-slate-400", slot ? "text-[13px]" : "text-xs")}>{item.detail}</div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+type StatsOverlayProps = {
+  stats: StatItem[];
+  graph: { points: LatencyPoint[]; max: number; audioMax: number | null };
+};
+
+/**
+ * Latency and stream health over the game, as the Android app's: a panel top left, its rows in
+ * two columns (the first filled top to bottom, then the second), a jewel in each graphed line's
+ * colour beside its value, above the last minute's graph and the warning.
+ */
+function StatsOverlay({ stats, graph }: StatsOverlayProps) {
+  const value = (item: StatItem) => (
+    <dd className="flex items-center justify-end gap-1 text-right whitespace-nowrap tabular-nums">
+      {GRAPH_KEY[item.label] && (
+        <span aria-hidden className="size-1.5 rounded-full" style={{ background: GRAPH_KEY[item.label] }} />
+      )}
+      {item.value}
+    </dd>
+  );
+  return (
+    <div className="pointer-events-none absolute top-4 left-4 w-max max-w-[calc(100%-2rem)] rounded-lg bg-black/70 px-2 py-1.5 font-mono text-[10px] leading-3">
+      <dl className="grid grid-cols-[auto_auto_auto_auto] gap-x-2">
+        {twoColumns(stats).map(([left, right]) => (
+          <div key={left.label} className="contents">
+            <dt className="text-slate-400">{left.label}</dt>
+            <div className="contents [&>dd]:pr-3.5">{value(left)}</div>
+            {right ? (
+              <>
+                <dt className="text-slate-400">{right.label}</dt>
+                {value(right)}
+              </>
+            ) : (
+              <div className="col-span-2" />
+            )}
+          </div>
+        ))}
+      </dl>
+      <LatencyGraph points={graph.points} capacity={60} max={graph.max} audioMax={graph.audioMax} />
+      <p className="mt-[3px] font-sans text-[9px] leading-[11px] text-slate-400">{STATS_WARNING}</p>
+    </div>
+  );
+}
+
 /** How long a notice of a change in quality stays at the top of the screen (Sovereign's 5 s). */
 const QUALITY_NOTICE_MS = 5000;
 
+/** Shown where stats are turned on and on the overlay: they cost a little every second. */
 const STATS_WARNING = "Showing stats can affect game performance.";
 
 /** Seconds without a new video frame, while playing, before it is reported as a stall. */

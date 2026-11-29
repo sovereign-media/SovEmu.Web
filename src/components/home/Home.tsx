@@ -14,6 +14,7 @@ import { type Focus, moveFocus, type ResumeButton, type RowShape, resumeNav, sta
 import { listenNav } from "../../lib/nav";
 import Shell from "../Shell";
 import SideNav, { NAV_SPACE } from "../SideNav";
+import { Unreachable } from "../Unreachable";
 import { useToast } from "../ui/toast";
 import { useGameInUrl } from "../useGameInUrl";
 import { ContinuePanel } from "./ContinuePanel";
@@ -151,7 +152,7 @@ function HomeScreen() {
   const shortOf = (id: string) => systems.find((s) => s.id === id)?.short ?? id.toUpperCase();
   const focused = (row: number, col: number) => navigating && focus.row === row && focus.cols[row] === col;
 
-  if (error) return <p className="grid min-h-dvh place-items-center text-red-300">{error}</p>;
+  if (error) return <Unreachable message={error} onRetry={() => void load()} />;
   if (!feed) return <div className="h-[60vh] animate-pulse bg-panel/40" />;
 
   const empty = systems.length === 0;

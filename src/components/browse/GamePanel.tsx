@@ -67,7 +67,11 @@ function Art({ game, color, short }: ArtProps) {
           loop
           playsInline
           onPlaying={() => setPlaying(true)}
-          className={cn("absolute inset-0 size-full object-cover", !playing && "hidden")}
+          // The still fades out under it once the first frame is up, as on Android.
+          className={cn(
+            "absolute inset-0 size-full object-cover transition-opacity duration-[400ms]",
+            playing ? "opacity-100" : "opacity-0",
+          )}
         />
       )}
       <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-surface/80 to-transparent" />

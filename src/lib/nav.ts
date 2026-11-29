@@ -97,8 +97,36 @@ function padHeld(): Set<NavAction> {
   return held;
 }
 
+// Pad buttons held when something swallowed them (the press that ended the screensaver): each
+// is ignored by every listener until it is let go, so that press does nothing else.
+const swallowed = new Set<NavAction>();
+
+/** Ignores the pad buttons held now until each is released. */
+export function swallowHeldPads() {
+  for (const action of padHeld()) swallowed.add(action);
+}
+
+// Holds on the pages' navigation: while any is in place (an overlay with its own focus, such as
+// the account menu's Controllers), only listeners started with `overHold` act.
+let holds = 0;
+
+/** Pauses every listener but those started with `overHold`; returns the release. */
+export function holdNav(): () => void {
+  holds++;
+  let released = false;
+  return () => {
+    if (!released) holds--;
+    released = true;
+  };
+}
+
+type ListenOptions = { /** Acts while the pages' navigation is held (it is the overlay's). */ overHold?: boolean };
+
 /** Calls `handler` for every navigation action until `stop()` is called. */
-export function listenNav(handler: (action: NavAction) => void): { stop: () => void; paused: boolean } {
+export function listenNav(
+  handler: (action: NavAction) => void,
+  { overHold = false }: ListenOptions = {},
+): { stop: () => void; paused: boolean } {
   const keys = new Set<NavAction>();
   const repeater = new Repeater();
   const control = { stop: () => {}, paused: false };
@@ -107,10 +135,10 @@ export function listenNav(handler: (action: NavAction) => void): { stop: () => v
     e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   // Keys pressed inside an open menu (the side nav's) belong to the menu, not to the page.
   const inMenu = (e: KeyboardEvent) =>
-    e.target instanceof Element && !!e.target.closest('[role="menu"], [role="menubar"]');
+    e.target instanceof Element && !!e.target.closest('[role="menu"], [role="menubar"], [data-over-panel]');
   const down = (e: KeyboardEvent) => {
     const action = KEY_ACTIONS[e.code] ?? KEY_ACTIONS[e.key];
-    if (!action || isTyping(e) || inMenu(e) || control.paused) return;
+    if (!action || isTyping(e) || inMenu(e) || control.paused || (holds > 0 && !overHold)) return;
     keys.add(action);
     e.preventDefault();
   };
@@ -125,8 +153,11 @@ export function listenNav(handler: (action: NavAction) => void): { stop: () => v
 
   let raf = 0;
   const tick = (now: number) => {
-    if (!control.paused) {
-      const held = new Set([...keys, ...padHeld()]);
+    if (!control.paused && (holds === 0 || overHold)) {
+      const pads = padHeld();
+      for (const action of swallowed) if (!pads.has(action)) swallowed.delete(action);
+      for (const action of swallowed) pads.delete(action);
+      const held = new Set([...keys, ...pads]);
       for (const action of repeater.update(held, now)) handler(action);
     }
     raf = requestAnimationFrame(tick);

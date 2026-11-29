@@ -108,4 +108,33 @@ describe("StatsSampler", () => {
     // The estimate still stands, without the parts nobody measured.
     expect(numbers.estimate_ms).toBeCloseTo(30 + 8 + 2 + 8);
   });
+
+  it("shows the input round trip's p95 beside its median, as the Android app does", async () => {
+    const { items } = await new StatsSampler().sample(session([[video()]]));
+    expect(items.find((i) => i.label === "Input round trip")?.value).toBe("30 ms · p95 40");
+  });
+
+  it("works sound's delay out per sample emitted, with the wait it aims for", async () => {
+    // Sound is judged by how long it waits in its buffer: a running total alone would grow
+    // with the session and say nothing about now.
+    const audio = (over: Record<string, number> = {}) => ({
+      type: "inbound-rtp",
+      kind: "audio",
+      jitterBufferDelay: 0,
+      jitterBufferTargetDelay: 0,
+      jitterBufferEmittedCount: 0,
+      ...over,
+    });
+    const sampler = new StatsSampler();
+    const s = session([
+      [video(), audio()],
+      [video(), audio({ jitterBufferDelay: 3840, jitterBufferTargetDelay: 2880, jitterBufferEmittedCount: 48_000 })],
+    ]);
+    const first = await sampler.sample(s);
+    expect(first.items.find((i) => i.label === "Audio delay")?.value).toBe("–");
+    now = 1000;
+    const { items, audioMs } = await sampler.sample(s);
+    expect(audioMs).toBeCloseTo(80);
+    expect(items.find((i) => i.label === "Audio delay")?.value).toBe("80 ms · target 60");
+  });
 });

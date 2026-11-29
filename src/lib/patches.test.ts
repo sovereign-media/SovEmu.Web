@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdminPatch } from "./api";
-import { groupPatches, patchCount } from "./patches";
+import { groupPatches, nextPatch, patchCount } from "./patches";
 
 const patch = (over: Partial<AdminPatch>): AdminPatch => ({
   id: 1,
@@ -37,5 +37,15 @@ describe("the patches page", () => {
   it("counts patches and games", () => {
     expect(patchCount([patch({})])).toBe("1 patch for 1 game");
     expect(patchCount([patch({}), patch({ id: 2 }), patch({ id: 3, gameId: 11 })])).toBe("3 patches for 2 games");
+  });
+});
+
+describe("the panel's patch button", () => {
+  const patches = [{ name: "English" }, { name: "Fix" }];
+  it("steps from the original through each patch and round", () => {
+    expect(nextPatch(patches, null)?.name).toBe("English");
+    expect(nextPatch(patches, "English")?.name).toBe("Fix");
+    expect(nextPatch(patches, "Fix")).toBeNull();
+    expect(nextPatch(patches, "Gone")?.name).toBe("English");
   });
 });

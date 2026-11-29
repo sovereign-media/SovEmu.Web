@@ -44,8 +44,23 @@ describe("latency history", () => {
     for (const measured of [30, 40, 61, 44]) history.push({ measured, estimate: 47 });
     expect(history.points.map((p) => p.measured)).toEqual([40, 61, 44]);
     expect(history.scaleMax).toBe(75);
+    // Exactly on a step stays there, as the Android app's graph does: both draw one scale.
     history.push({ measured: NaN, estimate: 75 });
+    expect(history.scaleMax).toBe(75);
+    history.push({ measured: 76, estimate: 75 });
     expect(history.scaleMax).toBe(100);
+  });
+
+  it("gives sound's delay a scale of its own, and none before there is one", () => {
+    // On the button's 50 ms scale a 120 ms audio delay would sit off the top and flatten the rest.
+    const history = new LatencyHistory(3);
+    history.push({ measured: 30, estimate: 40 });
+    expect(history.audioScaleMax).toBeNull();
+    history.push({ measured: 30, estimate: 40, audio: 40 });
+    expect(history.audioScaleMax).toBe(100);
+    history.push({ measured: 30, estimate: 40, audio: 120 });
+    expect(history.audioScaleMax).toBe(200);
+    expect(history.scaleMax).toBe(50);
   });
 });
 

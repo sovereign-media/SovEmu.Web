@@ -52,6 +52,7 @@ import {
   LoadStateMutation,
   LogsQuery,
   LookUpGameMutation,
+  MenuMusicQuery,
   NetworkQuery,
   OverviewQuery,
   type PadLayoutFields,
@@ -302,6 +303,8 @@ export const api = {
   jobs: async () => (await request(JobsQuery)).jobs,
   /** The background behind every screen, for everyone (null: none). */
   background: async () => (await request(BackgroundQuery)).background,
+  /** The server's menu music: every client plays these, none ships its own. */
+  menuMusic: async () => (await request(MenuMusicQuery)).menuMusic,
   /** Admin: every background, and the one chosen. */
   appearance: async () => (await request(AppearanceQuery)).appearance,
   /** Admin: the background for everyone: an id, `random` or `none`. */

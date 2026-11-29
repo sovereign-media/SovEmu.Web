@@ -44,3 +44,14 @@ export function patchCount(patches: AdminPatch[]): string {
   const gameWord = games === 1 ? "game" : "games";
   return `${patches.length} ${patchWord} for ${games} ${gameWord}`;
 }
+
+/** The patch after `current` (a name; null for the original): the original, then each patch,
+ *  round again. A press of the panel's Patch button. */
+export function nextPatch<P extends { name: string }>(patches: P[], current: string | null): P | null {
+  const options: (P | null)[] = [null, ...patches];
+  const at = Math.max(
+    0,
+    options.findIndex((p) => (p?.name ?? null) === current),
+  );
+  return options[(at + 1) % options.length];
+}

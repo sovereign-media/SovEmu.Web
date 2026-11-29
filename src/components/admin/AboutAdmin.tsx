@@ -7,7 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { buildText, shortCommit, webBuildText } from "../../lib/about";
+import { buildText, pageIsStale, shortCommit, webBuildText } from "../../lib/about";
 import type { Notice } from "../../lib/api";
 import { q } from "../../lib/data";
 import { byLicence, packagesText } from "../../lib/notices";
@@ -97,6 +97,28 @@ function OpenSource() {
   );
 }
 
+/**
+ * The web client this page is, and the one the server serves: released apart, they differ when
+ * the page was left open across an upgrade of the server, and a reload fetches the new one.
+ */
+function WebClientBuild({ served }: { served: string | null }) {
+  const page = __WEB_VERSION__;
+  if (!pageIsStale(page, served)) {
+    return <p className="mt-2 text-xs text-muted">Web client {webBuildText(page)}</p>;
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+      <p className="text-amber-300">
+        This page is web client {webBuildText(page)}, but the server now serves {webBuildText(served ?? "")}. Reload to
+        get it.
+      </p>
+      <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+        Reload
+      </Button>
+    </div>
+  );
+}
+
 function About() {
   const about = useQuery(q.about());
   const cores = useQuery(q.cores());
@@ -121,7 +143,7 @@ function About() {
                 Commit <code className="font-mono">{a.buildInfo.revision}</code>
               </p>
             )}
-            <p className="mt-2 text-xs text-muted">Web client {webBuildText(__WEB_VERSION__)}</p>
+            <WebClientBuild served={a.buildInfo.webRelease} />
           </AdminSection>
 
           <AdminSection title="Emulators">

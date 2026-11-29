@@ -24,6 +24,16 @@ export function webBuildText(version: string): string {
   return bleeding ? `bleeding · ${bleeding[1].slice(0, 7)}` : version;
 }
 
+/**
+ * Whether this page is a different build of the web client from the one the server serves now: a
+ * page left open across an upgrade, which reloading brings up to date. Both sides name a build the
+ * same way (`v0.1.0`, `bleeding@<commit>`). Unknown on either side (a page built by hand, a server
+ * run from a checkout) is never stale.
+ */
+export function pageIsStale(page: string, served: string | null | undefined): boolean {
+  return Boolean(page && served && page !== served);
+}
+
 /** A commit, shortened to its first 12 characters. */
 export function shortCommit(commit: string): string {
   return commit.slice(0, 12);

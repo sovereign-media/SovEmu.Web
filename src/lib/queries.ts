@@ -1599,6 +1599,7 @@ export const AboutQuery = graphql(`
       version
       revision
       built
+      webRelease
       libretroRelease
       licence
       source

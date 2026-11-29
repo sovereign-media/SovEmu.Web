@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildText, shortCommit, webBuildText } from "./about";
+import { buildText, pageIsStale, shortCommit, webBuildText } from "./about";
 
 describe("the about page", () => {
   it("names the build", () => {
@@ -17,6 +17,17 @@ describe("the about page", () => {
     expect(webBuildText("v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
     expect(webBuildText("bleeding@a1b2c3d4e5f60718293a4b5c6d7e8f9012345678")).toBe("bleeding · a1b2c3d");
     expect(webBuildText("")).toBe("local build");
+  });
+
+  it("tells a page left open across an upgrade", () => {
+    const bleeding = "bleeding@a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    expect(pageIsStale("v0.1.0", "v0.2.0")).toBe(true);
+    expect(pageIsStale(bleeding, "bleeding@0863ee3700978e826b0d95b72d4742e537a7325b")).toBe(true);
+    expect(pageIsStale("v0.1.0", "v0.1.0")).toBe(false);
+    expect(pageIsStale(bleeding, bleeding)).toBe(false);
+    // A page built by hand, or a server run from a checkout, cannot say: never stale.
+    expect(pageIsStale("", "v0.1.0")).toBe(false);
+    expect(pageIsStale("v0.1.0", null)).toBe(false);
   });
 
   it("shortens commits", () => {

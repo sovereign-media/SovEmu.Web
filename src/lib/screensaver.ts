@@ -28,5 +28,3 @@ export const CLIP_MS = 30_000;
 export const SHOT_MS = 12_000;
 /** How far a screenshot creeps in while it is shown. */
 export const SHOT_ZOOM = 1.06;
-/** The videos' own sound: background, not foreground. */
-export const VIDEO_VOLUME = 0.35;

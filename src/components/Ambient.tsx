@@ -1,8 +1,9 @@
 // The layer over every screen, as the Android app's shell draws it (`Shell.kt`): menu music (the
-// server's tracks, each named in a toast at the top left as it starts),
-// CRT scan lines over the menus, and the screensaver after a while without input. None of it
-// shows in a game being played (whose picture and sound are the console's own) or in the admin
-// pages; the screensaver may show over a paused game (its in-game menu open).
+// server's tracks, each named in a toast at the bottom left as it starts), CRT scan lines over the
+// menus, and the screensaver after a while without input, its videos silent so the music plays on
+// over it. None of it shows in a game being played (whose picture and sound are the console's own)
+// or in the admin pages; the screensaver, and its music, may show over a paused game (its in-game
+// menu open).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { CalendarDays, Music, Users } from "lucide-react";
@@ -15,7 +16,7 @@ import { Idle } from "../lib/idle";
 import { MenuMusic, nowPlaying, type Track } from "../lib/music";
 import { swallowHeldPads } from "../lib/nav";
 import { usePref } from "../lib/prefs";
-import { CLIP_MS, pickGame, pickSystem, SHOT_MS, SHOT_ZOOM, VIDEO_VOLUME } from "../lib/screensaver";
+import { CLIP_MS, pickGame, pickSystem, SHOT_MS, SHOT_ZOOM } from "../lib/screensaver";
 import { cn } from "./ui/cn";
 
 /** How often the wait for the screensaver is checked. */
@@ -41,7 +42,9 @@ export default function Ambient() {
 
   // The server's tracks: asked for only while music may play.
   const tracks = useQuery({ ...q.menuMusic(), enabled: signedIn && musicOn }).data;
-  const musicPlays = musicOn && !quiet && !inGame && !showSaver;
+  // In the menus and over the screensaver (whose videos are silent), but not over a running game
+  // or once the screensaver has gone dark.
+  const musicPlays = musicOn && !quiet && (!inGame || showSaver) && !(showSaver && idle.asleep);
   const playing = useMenuMusic(musicPlays, tracks);
   useWakeLock(showSaver && !idle.asleep);
 
@@ -49,7 +52,7 @@ export default function Ambient() {
     <>
       {showSaver && (idle.asleep ? <div aria-hidden className="fixed inset-0 z-[90] bg-black" /> : <Screensaver />)}
       {!quiet && (!inGame || showSaver) && <Scanlines />}
-      {musicPlays && playing && <NowPlaying key={playing.key} track={playing.track} />}
+      {musicPlays && playing && <NowPlaying key={playing.key} track={playing.track} overSaver={showSaver} />}
     </>
   );
 }
@@ -148,9 +151,10 @@ function useMenuMusic(on: boolean, tracks: Track[] | undefined) {
   return playing;
 }
 
-/** A small toast at the top left naming the track that just started: its title, and its artist
- *  when it has one. It goes by itself after NOW_PLAYING_MS. */
-function NowPlaying({ track }: { track: Track }) {
+/** A small toast at the bottom left naming the track that just started: its title, and its artist
+ *  when it has one. Over the screensaver it sits above the game's bar. It goes by itself after
+ *  NOW_PLAYING_MS. */
+function NowPlaying({ track, overSaver }: { track: Track; overSaver: boolean }) {
   // Fades in on the frame after it mounts, and out after NOW_PLAYING_MS.
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -167,7 +171,8 @@ function NowPlaying({ track }: { track: Track }) {
       role="status"
       aria-label={artist ? `Now playing: ${title} by ${artist}` : `Now playing: ${title}`}
       className={cn(
-        "pointer-events-none fixed top-4 left-4 z-[80] flex max-w-xs items-center gap-3 rounded-xl bg-black/80 px-4 py-2.5 shadow-xl transition duration-500",
+        "pointer-events-none fixed left-4 z-[95] flex max-w-xs items-center gap-3 rounded-xl border border-white/15 bg-black/95 px-4 py-2.5 shadow-xl transition duration-500",
+        overSaver ? "bottom-20" : "bottom-4",
         shown ? "translate-x-0 opacity-100" : "-translate-x-2 opacity-0",
       )}
     >
@@ -275,15 +280,12 @@ function Screensaver() {
             key={game.id}
             src={game.video}
             autoPlay
+            muted
             playsInline
             ref={(v) => {
-              if (!v) return;
-              v.volume = VIDEO_VOLUME;
-              // Sound needs the page to have been used; without it, play silently.
-              v.play().catch(() => {
-                v.muted = true;
-                void v.play().catch(() => {});
-              });
+              // Silent, always: the menu music plays over the screensaver. (React sets `muted`
+              // only as an attribute, so the element's own flag is set here too.)
+              if (v) v.muted = true;
             }}
             onPlaying={() => setDrawing(true)}
             onEnded={() => ended.current()}

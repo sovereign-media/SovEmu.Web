@@ -1,4 +1,5 @@
-// The layer over every screen, as the Android app's shell draws it (`Shell.kt`): menu music,
+// The layer over every screen, as the Android app's shell draws it (`Shell.kt`): menu music (the
+// server's tracks),
 // CRT scan lines over the menus, and the screensaver after a while without input. None of it
 // shows in a game being played (whose picture and sound are the console's own) or in the admin
 // pages; the screensaver may show over a paused game (its in-game menu open).
@@ -11,7 +12,7 @@ import type { Game, SystemSummary } from "../lib/api";
 import { q } from "../lib/data";
 import { formatPlayers, formatReleaseDate } from "../lib/games";
 import { Idle } from "../lib/idle";
-import { MenuMusic } from "../lib/music";
+import { MenuMusic, type Track } from "../lib/music";
 import { swallowHeldPads } from "../lib/nav";
 import { usePref } from "../lib/prefs";
 import { CLIP_MS, pickGame, pickSystem, SHOT_MS, SHOT_ZOOM, VIDEO_VOLUME } from "../lib/screensaver";
@@ -36,7 +37,9 @@ export default function Ambient() {
   const musicOn = usePref("music");
   const showSaver = idle.on && !quiet && (!inGame || paused);
 
-  useMenuMusic(musicOn && !quiet && !inGame && !showSaver);
+  // The server's tracks: asked for only while music may play.
+  const tracks = useQuery({ ...q.menuMusic(), enabled: signedIn && musicOn }).data;
+  useMenuMusic(musicOn && !quiet && !inGame && !showSaver, tracks);
   useWakeLock(showSaver && !idle.asleep);
 
   return (
@@ -123,10 +126,13 @@ function useIdle(enabled: boolean): IdleState {
   return state;
 }
 
-/** Menu music, playing while `on`. */
-function useMenuMusic(on: boolean) {
+/** Menu music: the server's `tracks`, playing while `on`. */
+function useMenuMusic(on: boolean, tracks: Track[] | undefined) {
   const [music] = useState(() => new MenuMusic());
   useEffect(() => () => music.close(), [music]);
+  useEffect(() => {
+    if (tracks) music.setTracks(tracks);
+  }, [music, tracks]);
   useEffect(() => {
     const visible = () => music.play(on && !document.hidden);
     visible();

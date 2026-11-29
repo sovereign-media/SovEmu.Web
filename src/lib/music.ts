@@ -1,34 +1,79 @@
-// Background music for the menus, as the Android app plays it (`MenuMusic.kt`): every MP3 in
-// `src/assets/music/`, shuffled, one after another (reshuffled after the last). Fades in when
-// the menus want it and out when they don't (a game, the screensaver, a hidden page, the switch
-// turned off), keeping its place in the track. A browser plays sound only after the page has
-// been used, so a wish to play before then waits for the first press or click.
+// Background music for the menus, as every client plays it: the server's tracks (`menuMusic`,
+// signed `/media/music/…` URLs; no client ships its own), shuffled, one after another
+// (reshuffled after the last). Fades in when the menus want it and out when they don't (a game,
+// the screensaver, a hidden page, the switch turned off), keeping its place in the track. A
+// browser plays sound only after the page has been used, so a wish to play before then waits for
+// the first press or click.
 
-const TRACKS = Object.values(
-  import.meta.glob<string>("../assets/music/*.mp3", { eager: true, query: "?url", import: "default" }),
-);
+/** A track as the server lists it: its id stays the same while its signed URL is renewed. */
+export type Track = { id: string; url: string };
 
 /** Under the game's own sounds: background, not foreground. */
 const VOLUME = 0.5;
 const FADE_MS = 600;
 const STEPS = 20;
 
-function shuffled<T>(items: T[]): T[] {
+function shuffled<T>(items: T[], random: () => number): T[] {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
 }
 
+/** The order the tracks play in: shuffled, then shuffled again after the last. */
+export class Playlist {
+  private order: string[] = [];
+  private at = 0;
+  private urls = new Map<string, string>();
+
+  constructor(private readonly random: () => number = Math.random) {}
+
+  /** The server's list, read again: renewed URLs are taken as they are; a list of other tracks
+   *  starts a new order. */
+  set(tracks: Track[]) {
+    this.urls = new Map(tracks.map((t) => [t.id, t.url]));
+    const ids = tracks.map((t) => t.id);
+    const same = ids.length === this.order.length && ids.every((id) => this.order.includes(id));
+    if (same) return;
+    this.order = shuffled(ids, this.random);
+    this.at = 0;
+  }
+
+  get size() {
+    return this.order.length;
+  }
+
+  /** The URL of the track to play now; null with no tracks. */
+  current(): string | null {
+    const id = this.order[this.at];
+    return id === undefined ? null : (this.urls.get(id) ?? null);
+  }
+
+  /** Moves on to the next track, reshuffling after the last. */
+  advance() {
+    if (!this.order.length) return;
+    this.at = (this.at + 1) % this.order.length;
+    if (this.at === 0) this.order = shuffled(this.order, this.random);
+  }
+}
+
 export class MenuMusic {
-  private order = shuffled(TRACKS);
-  private next = 0;
+  private readonly playlist = new Playlist();
+  private failures = 0;
   private audio: HTMLAudioElement | null = null;
   private wanted = false;
   private fade = 0;
   private waitingForGesture = false;
+
+  /** The server's tracks (its list, read again: the same tracks with renewed URLs). The one
+   *  playing goes on; a later one starts from its new URL. */
+  setTracks(tracks: Track[]) {
+    this.playlist.set(tracks);
+    this.failures = 0;
+    if (this.wanted && !this.audio) this.resume();
+  }
 
   /** Whether the menus want music now: fades in or out to match. */
   play(on: boolean) {
@@ -48,8 +93,9 @@ export class MenuMusic {
   }
 
   private resume() {
-    if (!TRACKS.length) return;
-    const audio = this.audio ?? this.start(this.order[this.next]);
+    const url = this.playlist.current();
+    if (!this.audio && !url) return;
+    const audio = this.audio ?? this.start(url!);
     audio.play().then(
       () => this.fadeTo(VOLUME),
       // Not allowed yet (nothing on the page has been pressed): try again at the first press.
@@ -60,11 +106,19 @@ export class MenuMusic {
   private start(url: string): HTMLAudioElement {
     const audio = new Audio(url);
     audio.volume = 0;
-    audio.onended = () => {
+    const next = () => {
+      if (this.audio !== audio) return;
       this.audio = null;
-      this.next = (this.next + 1) % this.order.length;
-      if (this.next === 0) this.order = shuffled(TRACKS);
+      this.playlist.advance();
       if (this.wanted) this.resume();
+    };
+    audio.onended = next;
+    audio.onplaying = () => (this.failures = 0);
+    // A track that cannot play (removed from the server, its URL expired): the next one, until
+    // every track has failed in a row; the server's list, read again, tries them afresh.
+    audio.onerror = () => {
+      if (++this.failures < this.playlist.size) return next();
+      if (this.audio === audio) this.audio = null;
     };
     this.audio = audio;
     return audio;

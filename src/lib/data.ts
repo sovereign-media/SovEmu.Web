@@ -50,6 +50,9 @@ export const q = {
   jobs: () => queryOptions({ queryKey: ["admin", "jobs"], queryFn: api.jobs }),
   // Asked once per visit: `random` gives each visit its own.
   background: () => queryOptions({ queryKey: ["background"], queryFn: api.background, staleTime: Infinity }),
+  // The tracks' signed URLs last a day (SovEmu__Assets__UrlHours): asked again after an hour,
+  // so a page left open never holds an expired one for long.
+  menuMusic: () => queryOptions({ queryKey: ["menuMusic"], queryFn: api.menuMusic, staleTime: 60 * 60_000 }),
   appearance: () => queryOptions({ queryKey: ["admin", "appearance"], queryFn: api.appearance }),
   about: () => queryOptions({ queryKey: ["admin", "about"], queryFn: api.about, staleTime: Infinity }),
   telemetry: () => queryOptions({ queryKey: ["admin", "telemetry"], queryFn: api.telemetry }),

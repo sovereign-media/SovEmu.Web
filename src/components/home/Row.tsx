@@ -68,6 +68,8 @@ type GameCardProps = {
 
 export function GameCard({ game, row, col, wide, focused, color, short, onOpen }: GameCardProps) {
   const art = cardArt(game);
+  // Only the Continue row (wide) shows where the player left off.
+  const shot = wide && art?.kind === "screenshot";
   return (
     <button
       type="button"
@@ -82,9 +84,14 @@ export function GameCard({ game, row, col, wide, focused, color, short, onOpen }
           wide ? "aspect-video" : "aspect-[3/4]",
           ring(focused),
         )}
-        style={{ background: `linear-gradient(145deg, ${color}, color-mix(in srgb, ${color} 30%, black))` }}
+        style={
+          shot
+            ? { background: "black" }
+            : { background: `linear-gradient(145deg, ${color}, color-mix(in srgb, ${color} 30%, black))` }
+        }
       >
-        <span className="text-3xl font-black text-white/80">{short}</span>
+        {/* Where the player left off: the whole frame, never cropped, on black like a TV. */}
+        {!shot && <span className="text-3xl font-black text-white/80">{short}</span>}
         {art && (
           <img
             src={art.url}
@@ -92,7 +99,7 @@ export function GameCard({ game, row, col, wide, focused, color, short, onOpen }
             loading="lazy"
             className={cn(
               "absolute inset-0 size-full",
-              art.kind === "screenshot" ? "pixelated object-cover" : wide ? "object-cover" : "object-contain",
+              shot ? "pixelated object-contain" : wide ? "object-cover" : "object-contain",
             )}
           />
         )}
@@ -106,16 +113,13 @@ export function GameCard({ game, row, col, wide, focused, color, short, onOpen }
         <p className="truncate text-sm font-semibold">{game.title}</p>
         <p className="truncate text-xs text-slate-400">
           {short}
-          {game.release && <span className="font-medium text-amber-200/90"> · {game.release}</span>}
           {game.lastPlayedAt && wide ? ` · ${agoFromSqlite(game.lastPlayedAt)}` : ""}
+          {game.release && <span className="font-medium text-amber-200/90"> · {game.release}</span>}
         </p>
       </div>
     </button>
   );
 }
-
-/** The short name is the card's graphic: as large as leaves it readable beside the photo. */
-const shortNameSize = (short: string) => (short.length <= 2 ? 78 : short.length === 3 ? 68 : 54);
 
 type SystemCardProps = {
   system: SystemSummary;
@@ -138,13 +142,16 @@ export function SystemCard({ system: s, row, col, focused, onOpen }: SystemCardP
     >
       <div
         className={cn(
-          "relative h-32 overflow-hidden rounded-2xl border border-edge bg-linear-160 from-[#1b2130] to-[#10131b] shadow-xl transition-all duration-200",
+          "relative h-32 overflow-hidden rounded-2xl border border-white/10 shadow-xl transition-all duration-200",
           ring(focused),
         )}
+        style={{ background: `linear-gradient(135deg, ${s.color}, color-mix(in srgb, ${s.color} 35%, black))` }}
       >
         <span
-          className="absolute top-1/2 left-2.5 -translate-y-1/2 leading-none font-black tracking-[-0.06em]"
-          style={{ color: `color-mix(in srgb, ${s.color} 68%, white)`, fontSize: shortNameSize(s.short) }}
+          className={cn(
+            "absolute text-4xl leading-none font-black text-white",
+            photo ? "top-1/2 left-3 -translate-y-1/2" : "inset-0 grid place-items-center",
+          )}
         >
           {s.short}
         </span>
@@ -153,12 +160,11 @@ export function SystemCard({ system: s, row, col, focused, onOpen }: SystemCardP
             src={photo}
             alt=""
             decoding="async"
-            className="absolute right-2 bottom-2 h-[76%] w-[58%] object-contain object-right-bottom drop-shadow-[-6px_8px_10px_rgb(0_0_0/0.6)]"
+            className="absolute right-2 bottom-2 h-[76%] w-[58%] object-contain object-right-bottom"
           />
         )}
-        <span className="absolute inset-x-0 bottom-0 h-[3px]" style={{ background: s.color }} />
         {badge && (
-          <span className="absolute top-2 right-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
+          <span className="absolute right-3 bottom-2 rounded bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white">
             {badge}
           </span>
         )}

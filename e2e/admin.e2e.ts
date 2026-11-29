@@ -280,11 +280,11 @@ test("a shared collection is filled from a game's panel and reaches everyone's H
   const shared = page.getByRole("list", { name: "Shared collections" });
   await expect(shared).toContainText("No games yet");
 
-  // In from the game's panel: an admin's collections menu has the shared ones.
+  // In from the game's panel: an admin's collections drawer has the shared ones.
   await page.goto("/system/?id=nes");
   await page.getByRole("button", { name: "Stand-in Quest", exact: true }).click();
   await page.getByRole("button", { name: "Collections" }).click();
-  const choice = page.getByRole("menuitemcheckbox", { name: "Family night" });
+  const choice = page.getByRole("switch", { name: "Family night" });
   await choice.click();
   await expect(choice).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");

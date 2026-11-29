@@ -97,6 +97,15 @@ function padHeld(): Set<NavAction> {
   return held;
 }
 
+// Pad buttons held when something swallowed them (the press that ended the screensaver): each
+// is ignored by every listener until it is let go, so that press does nothing else.
+const swallowed = new Set<NavAction>();
+
+/** Ignores the pad buttons held now until each is released. */
+export function swallowHeldPads() {
+  for (const action of padHeld()) swallowed.add(action);
+}
+
 /** Calls `handler` for every navigation action until `stop()` is called. */
 export function listenNav(handler: (action: NavAction) => void): { stop: () => void; paused: boolean } {
   const keys = new Set<NavAction>();
@@ -107,7 +116,7 @@ export function listenNav(handler: (action: NavAction) => void): { stop: () => v
     e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   // Keys pressed inside an open menu (the side nav's) belong to the menu, not to the page.
   const inMenu = (e: KeyboardEvent) =>
-    e.target instanceof Element && !!e.target.closest('[role="menu"], [role="menubar"]');
+    e.target instanceof Element && !!e.target.closest('[role="menu"], [role="menubar"], [data-over-panel]');
   const down = (e: KeyboardEvent) => {
     const action = KEY_ACTIONS[e.code] ?? KEY_ACTIONS[e.key];
     if (!action || isTyping(e) || inMenu(e) || control.paused) return;
@@ -126,7 +135,10 @@ export function listenNav(handler: (action: NavAction) => void): { stop: () => v
   let raf = 0;
   const tick = (now: number) => {
     if (!control.paused) {
-      const held = new Set([...keys, ...padHeld()]);
+      const pads = padHeld();
+      for (const action of swallowed) if (!pads.has(action)) swallowed.delete(action);
+      for (const action of swallowed) pads.delete(action);
+      const held = new Set([...keys, ...pads]);
       for (const action of repeater.update(held, now)) handler(action);
     }
     raf = requestAnimationFrame(tick);

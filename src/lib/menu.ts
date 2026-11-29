@@ -1,6 +1,6 @@
-// A small stack of menus, driven by navigation actions: the player's splash, its in-game menu
-// and the save-slot pickers all use it. Rendering is the caller's; this keeps the state.
-import type { PadLayout } from "./api";
+// A small stack of menus, driven by navigation actions: the player's in-game menu and its pages
+// (the save-slot pickers, discs, display filters) use it. Rendering is the caller's; this keeps
+// the state.
 import type { NavAction } from "./nav";
 
 export interface MenuItem {
@@ -12,22 +12,17 @@ export interface MenuItem {
   /** An image to show beside the label. */
   image?: string;
   disabled?: boolean;
-  /** Keys to light on the menu's diagrams while this item is selected. */
-  highlight?: { system?: string[]; controller?: string[] };
   /** A rule above this item, setting it apart (Quit game, as the Android app does). */
   divider?: boolean;
   run: () => void | Promise<void>;
 }
 
 export interface Menu {
+  /** The page's heading; empty for the main page, which the game's overlay names. */
   title: string;
-  /** Head the menu with the game's system badge, as the Android app's game menu does. */
-  badge?: boolean;
   items: MenuItem[];
   /** What Back does at this level; the default pops the menu. */
   onBack?: () => void;
-  /** Pads drawn beside the items: the console's and the player's controller's. */
-  diagrams?: { system?: PadLayout | null; controller?: PadLayout | null };
 }
 
 export class MenuStack {

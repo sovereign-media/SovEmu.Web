@@ -53,9 +53,16 @@ describe("the loading bar", () => {
 
 describe("waiting for the first picture", () => {
   it("counts the wait, and says how to leave a game that never draws", () => {
-    expect(describeFirstPicture(500)).toEqual({ label: "Starting the game", detail: "", fraction: 0.97 });
+    expect(describeFirstPicture(500)).toMatchObject({ label: "Starting the game", detail: "" });
     expect(describeFirstPicture(6200).detail).toBe("6 s");
     expect(describeFirstPicture(21_000).detail).toBe("21 s · still no picture: Escape opens the menu");
+  });
+
+  it("creeps the bar on from the check's end, never reaching full", () => {
+    // A BIOS can boot for seconds: a bar held flat looked stuck. Full is the picture itself.
+    expect(describeFirstPicture(0).fraction).toBeCloseTo(0.97);
+    expect(describeFirstPicture(8000).fraction).toBeGreaterThan(0.98);
+    expect(describeFirstPicture(600_000).fraction).toBeLessThanOrEqual(0.995);
   });
 });
 
@@ -85,10 +92,19 @@ describe("checking the connection", () => {
   it("says it is connecting until the worker is reached", () => {
     // Otherwise the screen read "Starting the game" for a second or two before it went back to
     // checking the connection.
-    expect(describeConnecting(500)).toEqual({ label: "Connecting", detail: "", fraction: 0.85 });
+    expect(describeConnecting(500)).toMatchObject({ label: "Connecting", detail: "" });
     expect(describeConnecting(4200).detail).toBe("4 s");
-    expect(describeConnecting(21_000).detail).toBe("21 s · Escape opens the menu");
+    // The Android app's: the hint is the first picture's wait alone.
+    expect(describeConnecting(21_000).detail).toBe("21 s");
     expect(describeConnecting(500, 1).label).toBe("Reconnecting");
+  });
+
+  it("creeps the bar while connecting, but never into the check's stretch", () => {
+    // The check starts again from 0.85; a bar past 0.88 would visibly jump back (ForwardOnly
+    // would hold it instead, and the check would look frozen).
+    expect(describeConnecting(0).fraction).toBeCloseTo(0.85);
+    expect(describeConnecting(3000).fraction).toBeGreaterThan(0.86);
+    expect(describeConnecting(600_000).fraction).toBeLessThanOrEqual(0.88);
   });
 
   it("leaves where the player is to the network chip", () => {

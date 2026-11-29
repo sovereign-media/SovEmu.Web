@@ -1,19 +1,29 @@
-// The stats panel's live latency graph: the last minute of measured button→frame (solid) and the
-// estimate (faint), redrawn once a second as the stats are sampled. The lines stretch to the
-// panel's width (a 100×100 box, non-scaling strokes); the labels are text at its real size.
+// The stats panel's live latency graph, as the Android app's (Player.kt's LatencyGraph): the last
+// minute of measured button→frame (solid, the accent), the estimate (thin, slate) on one scale,
+// and sound's delay (thin, amber) on a scale of its own, its marks beside the first's on the same
+// two gridlines. Each line's colour is the jewel beside its value in the rows above, so there is
+// no legend. The lines stretch to the panel's width (a 100×100 box, non-scaling strokes); the
+// labels are text at its real size.
 
 import type { LatencyPoint } from "../../lib/latency";
 
 /** The share of the width left for the latest value on the right. */
-const PLOT = 88;
+const PLOT = 86;
 
-function path(points: LatencyPoint[], key: keyof LatencyPoint, capacity: number, max: number): string {
+/** The lines' colours, by the stats row each draws: the panel's jewels use the same. */
+export const GRAPH_KEY: Record<string, string> = {
+  "Measured button→frame": "#4169e1",
+  "Estimated button→pixel": "#94a3b8",
+  "Audio delay": "#fde68a",
+};
+
+function path(points: LatencyPoint[], value: (p: LatencyPoint) => number, capacity: number, max: number): string {
   const step = PLOT / Math.max(1, capacity - 1);
   const start = capacity - points.length;
   let d = "";
   let pen = false;
   points.forEach((p, i) => {
-    const v = p[key];
+    const v = value(p);
     if (!Number.isFinite(v)) {
       pen = false;
       return;
@@ -26,14 +36,15 @@ function path(points: LatencyPoint[], key: keyof LatencyPoint, capacity: number,
   return d;
 }
 
-type LatencyGraphProps = { points: LatencyPoint[]; capacity: number; max: number };
+type LatencyGraphProps = { points: LatencyPoint[]; capacity: number; max: number; audioMax: number | null };
 
-export function LatencyGraph({ points, capacity, max }: LatencyGraphProps) {
-  const latest = [...points].reverse().find((p) => Number.isFinite(p.measured))?.measured;
+export function LatencyGraph({ points, capacity, max, audioMax }: LatencyGraphProps) {
+  const last = points[points.length - 1]?.measured;
+  const latest = last !== undefined && Number.isFinite(last) ? last : undefined;
   const top = (v: number) => `${100 - (Math.min(v, max) / max) * 100}%`;
   return (
     <div
-      className="relative mt-2 h-14"
+      className="relative mt-1.5 h-12"
       role="img"
       aria-label={`Latency over the last minute${latest !== undefined ? `, now ${Math.round(latest)} ms measured` : ""}`}
     >
@@ -50,34 +61,47 @@ export function LatencyGraph({ points, capacity, max }: LatencyGraphProps) {
             x2={PLOT}
             y1={100 - (g / max) * 100}
             y2={100 - (g / max) * 100}
-            className="stroke-white/10"
+            className="stroke-edge"
             vectorEffect="non-scaling-stroke"
           />
         ))}
-        <line x1={0} x2={PLOT} y1={100} y2={100} className="stroke-white/25" vectorEffect="non-scaling-stroke" />
+        {audioMax !== null && (
+          <path
+            d={path(points, (p) => p.audio ?? NaN, capacity, audioMax)}
+            fill="none"
+            stroke={GRAPH_KEY["Audio delay"]}
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         <path
-          d={path(points, "estimate", capacity, max)}
+          d={path(points, (p) => p.estimate, capacity, max)}
           fill="none"
-          className="stroke-slate-400/60"
+          stroke={GRAPH_KEY["Estimated button→pixel"]}
           strokeWidth={1}
           vectorEffect="non-scaling-stroke"
         />
         <path
-          d={path(points, "measured", capacity, max)}
+          d={path(points, (p) => p.measured, capacity, max)}
           fill="none"
-          className="stroke-sky-400"
+          stroke={GRAPH_KEY["Measured button→frame"]}
           strokeWidth={2}
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {[max / 2, max].map((g) => (
-        <span key={g} className="absolute left-0.5 text-[9px] leading-none text-slate-500" style={{ top: top(g) }}>
-          {g} ms
+      {[1, 0.5].map((share) => (
+        <span
+          key={share}
+          className="absolute left-0 flex gap-1 font-mono text-[9px] leading-none"
+          style={{ top: top(max * share) }}
+        >
+          <span className="text-slate-500">{Math.round(max * share)}</span>
+          {audioMax !== null && <span className="text-amber-200">{Math.round(audioMax * share)}</span>}
         </span>
       ))}
       {latest !== undefined && (
         <span
-          className="absolute right-0 -translate-y-1/2 text-[10px] leading-none text-sky-300 tabular-nums"
+          className="absolute right-0 -translate-y-1/2 font-mono text-[10px] leading-none font-semibold text-accent tabular-nums"
           style={{ top: top(latest) }}
         >
           {Math.round(latest)} ms

@@ -1,9 +1,10 @@
 // Background music for the menus, as every client plays it: the server's tracks (`menuMusic`,
 // signed `/media/music/…` URLs; no client ships its own), shuffled, one after another
-// (reshuffled after the last). Fades in when the menus want it and out when they don't (a game,
-// the screensaver, a hidden page, the switch turned off), keeping its place in the track. A
-// browser plays sound only after the page has been used, so a wish to play before then waits for
-// the first press or click. Each track that starts is told to `onTrack`, for the now-playing toast.
+// (reshuffled after the last), and never one again until at least two others have played: across
+// a reshuffle too, and across visits, since this browser remembers the last two. Fades in when the
+// menus want it and out when they don't (a game, the screensaver, a hidden page, the switch turned
+// off), keeping its place in the track. A browser plays sound only after the page has been used,
+// so a wish to play before then waits for the first press or click. Each track that starts is told to `onTrack`, for the now-playing toast.
 
 /** A track as the server lists it: its id stays the same while its signed URL is renewed. Its
  *  title and artist come from its file's name (`Song_Title(Artist).mp3`); the title is the name
@@ -29,13 +30,61 @@ function shuffled<T>(items: T[], random: () => number): T[] {
   return out;
 }
 
-/** The order the tracks play in: shuffled, then shuffled again after the last. */
+/** How many other tracks play, at least, before one plays again (with fewer tracks than that and
+ *  one more, as many as there are). */
+export const APART = 2;
+
+/** `ids` in a shuffled order whose first tracks keep APART from the ones played last (`recent`,
+ *  oldest first): none plays again until APART others have. */
+export function spacedShuffle(ids: string[], recent: string[], random: () => number = Math.random): string[] {
+  const apart = Math.min(APART, ids.length - 1);
+  const pool = shuffled(ids, random);
+  const out: string[] = [];
+  while (pool.length) {
+    // The pool is shuffled, so its first track that may play is a random one of those that may.
+    const near = apart > 0 ? [...recent, ...out].slice(-apart) : [];
+    const i = pool.findIndex((id) => !near.includes(id));
+    out.push(...pool.splice(Math.max(i, 0), 1));
+  }
+  return out;
+}
+
+const RECENT_KEY = "sovemu.music.recent";
+
+/** The tracks this browser played last, oldest first, as the last visit left them. */
+export function loadRecent(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((id) => typeof id === "string").slice(-APART) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(recent: string[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+  } catch {
+    // Private browsing, or storage full: remembered for this visit only.
+  }
+}
+
+/** The order the tracks play in: shuffled, then shuffled again after the last, with no track
+ *  playing again until APART others have. */
 export class Playlist {
   private order: string[] = [];
   private at = 0;
   private tracks = new Map<string, Track>();
+  private recent: string[];
 
-  constructor(private readonly random: () => number = Math.random) {}
+  /** `recent`: the tracks played last, oldest first; `remember` keeps them for the next visit. */
+  constructor(
+    private readonly random: () => number = Math.random,
+    recent: string[] = [],
+    private readonly remember: (recent: string[]) => void = () => {},
+  ) {
+    this.recent = recent.slice(-APART);
+  }
 
   /** The server's list, read again: renewed URLs are taken as they are; a list of other tracks
    *  starts a new order. */
@@ -44,8 +93,14 @@ export class Playlist {
     const ids = tracks.map((t) => t.id);
     const same = ids.length === this.order.length && ids.every((id) => this.order.includes(id));
     if (same) return;
-    this.order = shuffled(ids, this.random);
+    this.order = spacedShuffle(ids, this.recent, this.random);
     this.at = 0;
+  }
+
+  /** The track `id` has started: it, and the one before it, wait APART tracks to play again. */
+  played(id: string) {
+    this.recent = [...this.recent.filter((r) => r !== id), id].slice(-APART);
+    this.remember(this.recent);
   }
 
   get size() {
@@ -67,12 +122,12 @@ export class Playlist {
   advance() {
     if (!this.order.length) return;
     this.at = (this.at + 1) % this.order.length;
-    if (this.at === 0) this.order = shuffled(this.order, this.random);
+    if (this.at === 0) this.order = spacedShuffle(this.order, this.recent, this.random);
   }
 }
 
 export class MenuMusic {
-  private readonly playlist = new Playlist();
+  private readonly playlist = new Playlist(Math.random, loadRecent(), saveRecent);
   private failures = 0;
   private audio: HTMLAudioElement | null = null;
   private wanted = false;
@@ -134,6 +189,7 @@ export class MenuMusic {
       // Its first sound: a new track. Playing again after a fade out is the same one going on.
       if (started || this.audio !== audio) return;
       started = true;
+      this.playlist.played(track.id);
       this.onTrack(track);
     };
     // A track that cannot play (removed from the server, its URL expired): the next one, until

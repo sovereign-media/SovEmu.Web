@@ -127,6 +127,8 @@ export class VideoFilter {
 
   setMode(mode: FilterMode) {
     this.mode = mode;
+    // Drawn again at once: a paused game sends no frames, and its menu stays open over it.
+    if (this.running && this.active) this.draw();
   }
 
   start() {

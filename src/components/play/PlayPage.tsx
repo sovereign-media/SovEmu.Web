@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ambient } from "../../lib/ambient";
 import { AUTO_SLOT, api, type Game, type SaveSlot, type SessionInfo, type SystemSummary } from "../../lib/api";
 import { clientCapabilities } from "../../lib/capabilities";
 import { clientName, reportClientEvent } from "../../lib/clientEvents";
@@ -749,6 +750,12 @@ function Player() {
   };
   // The menu's panel shows over the game, and over the loading screen once a session is up.
   const menuShown = !!top || page === "cheats";
+  // A paused game (a menu or page open over it) may have the screensaver over it, as on Android.
+  const paused = menuShown || page === "controllers";
+  useEffect(() => {
+    ambient.setGamePaused(paused);
+    return () => ambient.setGamePaused(false);
+  }, [paused]);
 
   return (
     <main className="fixed inset-0 grid place-items-center bg-black">

@@ -8,6 +8,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronLeft, CircleAlert, Gamepad2, Gauge, RotateCcw, SlidersHorizontal, Vibrate } from "lucide-react";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type PadLayout } from "../../lib/api";
 import {
   CAPTURE_TIMEOUT_MS,
@@ -42,6 +43,7 @@ import {
   RUMBLE_GAP_MS,
   RUMBLE_MS,
 } from "../../lib/latencyCheck";
+import { holdNav } from "../../lib/nav";
 import { type ButtonName, MAX_PORTS } from "../../lib/protocol";
 import { PadDiagram } from "../PadDiagram";
 import { Button } from "../ui/button";
@@ -173,11 +175,17 @@ export function ControllersPage({ input: given, system: opened, onClose, navEnab
 }
 
 /** The account menu's way in: the page over a scrim, centred, outside a game. */
-export function ControllersOverlay({ onClose }: { onClose: () => void }) {
-  return (
+type ControllersOverlayProps = { onClose: () => void };
+
+export function ControllersOverlay({ onClose }: ControllersOverlayProps) {
+  // The pages behind keep their pad navigation off while it is open.
+  useEffect(() => holdNav(), []);
+  // On the page itself: opened from the dock, whose blur would otherwise hold it in.
+  return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 backdrop-blur-sm">
       <ControllersPage onClose={onClose} />
-    </div>
+    </div>,
+    document.body,
   );
 }
 

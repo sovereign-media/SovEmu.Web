@@ -23,22 +23,26 @@ export function usePadFocus(container: RefObject<HTMLElement | null>, { enabled,
   back.current = onBack;
   useEffect(() => {
     if (!enabled) return;
-    const nav = listenNav((action) => {
-      const root = container.current;
-      if (!root || paused?.current) return;
-      const active = document.activeElement;
-      // Focus somewhere else on the page (an open dropdown): leave it its own keys.
-      if (active && active !== document.body && !root.contains(active)) return;
-      const controls = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      const at = active ? controls.indexOf(active as HTMLElement) : -1;
-      if (action === "back") return back.current();
-      if (action === "accept") return void (at >= 0 ? controls[at].click() : controls[0]?.focus());
-      const step = action === "up" || action === "left" ? -1 : action === "down" || action === "right" ? 1 : 0;
-      if (!step || !controls.length) return;
-      const next = at < 0 ? 0 : Math.max(0, Math.min(controls.length - 1, at + step));
-      controls[next].focus();
-      controls[next].scrollIntoView({ block: "nearest" });
-    });
+    // Over a held page (the account menu's Controllers holds the page's own navigation).
+    const nav = listenNav(
+      (action) => {
+        const root = container.current;
+        if (!root || paused?.current) return;
+        const active = document.activeElement;
+        // Focus somewhere else on the page (an open dropdown): leave it its own keys.
+        if (active && active !== document.body && !root.contains(active)) return;
+        const controls = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+        const at = active ? controls.indexOf(active as HTMLElement) : -1;
+        if (action === "back") return back.current();
+        if (action === "accept") return void (at >= 0 ? controls[at].click() : controls[0]?.focus());
+        const step = action === "up" || action === "left" ? -1 : action === "down" || action === "right" ? 1 : 0;
+        if (!step || !controls.length) return;
+        const next = at < 0 ? 0 : Math.max(0, Math.min(controls.length - 1, at + step));
+        controls[next].focus();
+        controls[next].scrollIntoView({ block: "nearest" });
+      },
+      { overHold: true },
+    );
     return () => nav.stop();
   }, [enabled, container, paused]);
 }

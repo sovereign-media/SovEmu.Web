@@ -31,6 +31,7 @@ import { q } from "../lib/data";
 import { nextScreensaver, screensaverLabel, setPref, usePref } from "../lib/prefs";
 import { groupByMaker, initials, systemBadge } from "../lib/systems";
 import { DisplayFiltersDialog } from "./DisplayFiltersDialog";
+import { ControllersOverlay } from "./play/ControllersPage";
 import { SignInTvDialog } from "./SignInTvDialog";
 import { cn } from "./ui/cn";
 
@@ -217,6 +218,7 @@ type AccountMenuProps = Omit<EntriesProps, "section">;
 function AccountMenu({ shape, user, systems, onMenu }: AccountMenuProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [tvOpen, setTvOpen] = useState(false);
+  const [controllersOpen, setControllersOpen] = useState(false);
   const music = usePref("music");
   const screensaver = usePref("screensaverMinutes");
   const name = user?.username;
@@ -256,10 +258,8 @@ function AccountMenu({ shape, user, systems, onMenu }: AccountMenuProps) {
         >
           <Play /> {screensaverLabel(screensaver)}
         </DropdownMenu.Item>
-        <DropdownMenu.Item asChild className={ROW}>
-          <a href="/controllers/">
-            <Gamepad2 /> Controllers
-          </a>
+        <DropdownMenu.Item className={ROW} onSelect={() => setControllersOpen(true)}>
+          <Gamepad2 /> Controllers
         </DropdownMenu.Item>
         <DropdownMenu.Item className={ROW} onSelect={() => setFiltersOpen(true)}>
           <Monitor /> Display filters
@@ -272,6 +272,7 @@ function AccountMenu({ shape, user, systems, onMenu }: AccountMenuProps) {
         </DropdownMenu.Item>
       </MenuEntry>
       <DisplayFiltersDialog open={filtersOpen} onOpenChange={setFiltersOpen} systems={systems} />
+      {controllersOpen && <ControllersOverlay onClose={() => setControllersOpen(false)} />}
       {name && <SignInTvDialog open={tvOpen} onOpenChange={setTvOpen} name={name} />}
     </>
   );

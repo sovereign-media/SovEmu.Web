@@ -1,18 +1,18 @@
 // The layer over every screen, as the Android app's shell draws it (`Shell.kt`): menu music (the
-// server's tracks),
+// server's tracks, each named in a toast at the top left as it starts),
 // CRT scan lines over the menus, and the screensaver after a while without input. None of it
 // shows in a game being played (whose picture and sound are the console's own) or in the admin
 // pages; the screensaver may show over a paused game (its in-game menu open).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { CalendarDays, Users } from "lucide-react";
+import { CalendarDays, Music, Users } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ambient } from "../lib/ambient";
 import type { Game, SystemSummary } from "../lib/api";
 import { q } from "../lib/data";
 import { formatPlayers, formatReleaseDate } from "../lib/games";
 import { Idle } from "../lib/idle";
-import { MenuMusic, type Track } from "../lib/music";
+import { MenuMusic, nowPlaying, type Track } from "../lib/music";
 import { swallowHeldPads } from "../lib/nav";
 import { usePref } from "../lib/prefs";
 import { CLIP_MS, pickGame, pickSystem, SHOT_MS, SHOT_ZOOM, VIDEO_VOLUME } from "../lib/screensaver";
@@ -20,6 +20,8 @@ import { cn } from "./ui/cn";
 
 /** How often the wait for the screensaver is checked. */
 const CHECK_MS = 5_000;
+/** How long the now-playing toast stays. */
+const NOW_PLAYING_MS = 4_000;
 /** How often the pads are looked at for input that ends (or puts off) the screensaver. */
 const PAD_POLL_MS = 250;
 
@@ -39,13 +41,15 @@ export default function Ambient() {
 
   // The server's tracks: asked for only while music may play.
   const tracks = useQuery({ ...q.menuMusic(), enabled: signedIn && musicOn }).data;
-  useMenuMusic(musicOn && !quiet && !inGame && !showSaver, tracks);
+  const musicPlays = musicOn && !quiet && !inGame && !showSaver;
+  const playing = useMenuMusic(musicPlays, tracks);
   useWakeLock(showSaver && !idle.asleep);
 
   return (
     <>
       {showSaver && (idle.asleep ? <div aria-hidden className="fixed inset-0 z-[90] bg-black" /> : <Screensaver />)}
       {!quiet && (!inGame || showSaver) && <Scanlines />}
+      {musicPlays && playing && <NowPlaying key={playing.key} track={playing.track} />}
     </>
   );
 }
@@ -126,9 +130,11 @@ function useIdle(enabled: boolean): IdleState {
   return state;
 }
 
-/** Menu music: the server's `tracks`, playing while `on`. */
+/** Menu music: the server's `tracks`, playing while `on`. Gives the track that started last, for
+ *  the now-playing toast (`key` new for each start, the same track twice included). */
 function useMenuMusic(on: boolean, tracks: Track[] | undefined) {
-  const [music] = useState(() => new MenuMusic());
+  const [playing, setPlaying] = useState<{ key: number; track: Track } | null>(null);
+  const [music] = useState(() => new MenuMusic((track) => setPlaying((p) => ({ key: (p?.key ?? 0) + 1, track }))));
   useEffect(() => () => music.close(), [music]);
   useEffect(() => {
     if (tracks) music.setTracks(tracks);
@@ -139,6 +145,39 @@ function useMenuMusic(on: boolean, tracks: Track[] | undefined) {
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   }, [music, on]);
+  return playing;
+}
+
+/** A small toast at the top left naming the track that just started: its title, and its artist
+ *  when it has one. It goes by itself after NOW_PLAYING_MS. */
+function NowPlaying({ track }: { track: Track }) {
+  // Fades in on the frame after it mounts, and out after NOW_PLAYING_MS.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true));
+    const t = window.setTimeout(() => setShown(false), NOW_PLAYING_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(t);
+    };
+  }, []);
+  const { title, artist } = nowPlaying(track);
+  return (
+    <div
+      role="status"
+      aria-label={artist ? `Now playing: ${title} by ${artist}` : `Now playing: ${title}`}
+      className={cn(
+        "pointer-events-none fixed top-4 left-4 z-[80] flex max-w-xs items-center gap-3 rounded-xl bg-black/80 px-4 py-2.5 shadow-xl transition duration-500",
+        shown ? "translate-x-0 opacity-100" : "-translate-x-2 opacity-0",
+      )}
+    >
+      <Music aria-hidden className="size-4 shrink-0 text-blue-400" />
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-slate-100">{title}</p>
+        {artist && <p className="truncate text-xs text-slate-400">{artist}</p>}
+      </div>
+    </div>
+  );
 }
 
 /** Keeps the screen awake while `on` (and the page is visible), where the browser can. */

@@ -1,10 +1,15 @@
 // The home screen's hero: featured games, one at a time, over their artwork. Arrows, dots,
-// a swipe or the pad's left/right change game; it moves on by itself every few seconds unless
-// the pointer is over it.
-import { ChevronLeft, ChevronRight, Gamepad2, LayoutGrid, Play } from "lucide-react";
+// a swipe or the pad's left/right change game, stopping at the first and the last (it never
+// wraps round); it moves on by itself every few seconds up to the last game, unless the pointer
+// is over it or a panel is open over Home. Details opens the game's panel over Home.
+//
+// Beside the dock (md and up) the artwork runs under it to the window's edge and fades into the
+// page at its foot (a mask, so the server's background shows through), while the copy and the
+// controls line up with the page after the dock. Every line over the artwork is outlined.
+import { ChevronLeft, ChevronRight, Gamepad2, Info, LayoutGrid } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../../lib/api";
-import { byline, heroArt } from "../../lib/home";
+import { byline, heroAdvance, heroArt, heroStep } from "../../lib/home";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 
@@ -17,24 +22,42 @@ type HeroProps = {
   focused: boolean;
   color: (system: string) => string;
   short: (system: string) => string;
-  onPlay: (g: Game) => void;
+  /** A system's full name ("Super Nintendo"), the line under the title. */
+  name: (system: string) => string;
+  /** Opens the game's details panel over Home. */
+  onDetails: (g: Game) => void;
   onBrowse: (g: Game) => void;
+  /** A panel is open over Home: the hero stays on its game. */
+  paused: boolean;
   /** No games at all: say how to add some. */
   empty: boolean;
 };
 
-export function Hero({ games, index, onIndex, focused, color, short, onPlay, onBrowse, empty }: HeroProps) {
+export function Hero({
+  games,
+  index,
+  onIndex,
+  focused,
+  color,
+  short,
+  name,
+  onDetails,
+  onBrowse,
+  paused,
+  empty,
+}: HeroProps) {
   const [hovered, setHovered] = useState(false);
   const touch = useRef<number | null>(null);
   const n = games.length;
-  const go = (i: number) => n && onIndex((i + n) % n);
+  const go = (dir: -1 | 1) => n && onIndex(heroStep(index, dir, n));
 
-  // Auto-advance; any change of slide restarts the clock.
+  // Auto-advance, up to the last game; any change of slide restarts the clock.
   useEffect(() => {
-    if (n < 2 || hovered) return;
-    const t = setTimeout(() => onIndex((index + 1) % n), ADVANCE_MS);
+    const next = heroAdvance(index, n);
+    if (next === null || hovered || paused) return;
+    const t = setTimeout(() => onIndex(next), ADVANCE_MS);
     return () => clearTimeout(t);
-  }, [index, n, hovered, onIndex]);
+  }, [index, n, hovered, paused, onIndex]);
 
   // Beside the dock (md and up) the hero runs under it to the screen's edge, so the dock floats
   // over one picture instead of sitting in a strip of its own; what the hero holds keeps clear.
@@ -58,13 +81,16 @@ export function Hero({ games, index, onIndex, focused, color, short, onPlay, onB
     );
   }
 
-  const game = games[Math.min(index, n - 1)];
+  const at = Math.min(index, n - 1);
+  const game = games[at];
   const line = byline(game);
+  const arrow =
+    "hidden cursor-pointer rounded-full bg-black/40 p-1.5 text-white backdrop-blur-sm transition-colors hover:bg-black/70 sm:block";
   return (
     <section
       aria-roledescription="carousel"
       aria-label="Featured games"
-      className={cn(box, "bg-black")}
+      className={box}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
@@ -72,67 +98,67 @@ export function Hero({ games, index, onIndex, focused, color, short, onPlay, onB
         if (touch.current === null) return;
         const dx = e.changedTouches[0].clientX - touch.current;
         touch.current = null;
-        if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1));
+        if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
       }}
     >
-      {/* Every slide stays mounted, so changing game cross-fades instead of blanking. */}
-      {games.map((g, i) => {
-        const art = heroArt(g);
-        const boxArtOnly = !g.image;
-        const c = color(g.system);
-        return (
-          <div
-            key={g.id}
-            aria-hidden={i !== index}
-            className={cn(
-              "absolute inset-0 transition-opacity duration-700",
-              i === index ? "opacity-100" : "opacity-0",
-            )}
-            style={{ background: `linear-gradient(135deg, ${c}, color-mix(in srgb, ${c} 25%, black))` }}
-          >
-            {art && (
-              <img
-                src={art}
-                alt=""
-                loading={i === index ? "eager" : "lazy"}
-                className={cn("size-full object-cover", boxArtOnly && "scale-110 opacity-50 blur-2xl")}
-              />
-            )}
-            {art && boxArtOnly && (
-              <img
-                src={art}
-                alt=""
-                className="absolute top-1/2 right-[8%] hidden h-[70%] -translate-y-1/2 rounded-lg object-contain shadow-2xl lg:block"
-              />
-            )}
-          </div>
-        );
-      })}
+      {/* The artwork and its shading, faded out at the foot into the page. */}
+      <div data-hero-art className="fade-out-bottom absolute inset-0">
+        {/* Every slide stays mounted, so changing game cross-fades instead of blanking. */}
+        {games.map((g, i) => {
+          const art = heroArt(g);
+          const boxArtOnly = !g.image;
+          const c = color(g.system);
+          return (
+            <div
+              key={g.id}
+              aria-hidden={i !== at}
+              className={cn("absolute inset-0 transition-opacity duration-700", i === at ? "opacity-100" : "opacity-0")}
+              style={{ background: `linear-gradient(135deg, ${c}, color-mix(in srgb, ${c} 25%, black))` }}
+            >
+              {art && (
+                <img
+                  src={art}
+                  alt=""
+                  loading={i === at ? "eager" : "lazy"}
+                  className={cn("size-full object-cover", boxArtOnly && "scale-110 opacity-50 blur-2xl")}
+                />
+              )}
+              {art && boxArtOnly && (
+                <img
+                  src={art}
+                  alt=""
+                  className="absolute top-1/2 right-[8%] hidden h-[70%] -translate-y-1/2 rounded-lg object-contain shadow-2xl lg:block"
+                />
+              )}
+            </div>
+          );
+        })}
+        <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
+      </div>
 
-      <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-surface to-transparent" />
-
-      <div className="absolute bottom-0 left-0 max-w-2xl p-6 pr-12 pb-14 sm:p-12 sm:pb-16 md:pl-28">
-        <span
-          className="rounded-md px-2 py-0.5 text-xs font-black text-white"
-          style={{ background: color(game.system) }}
-        >
-          {short(game.system)}
-        </span>
-        <h2 className="mt-3 text-3xl leading-tight font-black text-white sm:text-5xl">{game.title}</h2>
-        {line && <p className="mt-2 text-sm text-slate-300">{line}</p>}
+      {/* Lined up with the rows below (after the dock), and high enough that they never crowd it. */}
+      <div className="absolute bottom-0 left-0 max-w-2xl px-8 pr-12 pb-20 sm:pb-24 md:pl-24 lg:pb-28">
+        <h2 className="text-outline-thick line-clamp-2 text-3xl leading-tight font-black text-white sm:text-5xl">
+          {game.title}
+        </h2>
+        <p data-hero-system className="text-outline mt-1 truncate text-lg font-semibold text-white">
+          {name(game.system)}
+        </p>
+        {line && <p className="text-outline mt-2 text-sm text-slate-300">{line}</p>}
         {game.description && (
-          <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-300 sm:line-clamp-3">{game.description}</p>
+          <p className="text-outline mt-3 line-clamp-2 text-sm leading-relaxed text-slate-300 sm:line-clamp-3">
+            {game.description}
+          </p>
         )}
         <div className="mt-5 flex gap-2">
           <Button
+            data-hero-details
             size="lg"
             variant="light"
-            onClick={() => onPlay(game)}
+            onClick={() => onDetails(game)}
             className={cn(focused && "ring-4 ring-white/60")}
           >
-            <Play className="fill-current" /> Play
+            <Info /> Details
           </Button>
           <Button size="lg" variant="glass" onClick={() => onBrowse(game)}>
             <LayoutGrid /> More {short(game.system)} games
@@ -140,44 +166,44 @@ export function Hero({ games, index, onIndex, focused, color, short, onPlay, onB
         </div>
       </div>
 
+      {/* The arrows sit with the dots, clear of the copy; each is there only where there is a
+          game to go to (hidden, not removed, so the dots never shift). */}
       {n > 1 && (
-        <>
+        <div className="absolute right-4 bottom-4 flex items-center gap-1 sm:right-6 sm:bottom-6">
           <button
             type="button"
-            onClick={() => go(index - 1)}
+            onClick={() => go(-1)}
             aria-label="Previous game"
-            className="absolute top-1/2 left-3 hidden -translate-y-1/2 md:left-20 cursor-pointer rounded-full bg-black/40 p-2 text-white backdrop-blur-sm transition-colors hover:bg-black/70 sm:block"
+            className={cn(arrow, at === 0 && "invisible")}
           >
-            <ChevronLeft className="size-6" />
+            <ChevronLeft className="size-5" />
           </button>
+          {games.map((g, i) => (
+            <button
+              key={g.id}
+              type="button"
+              aria-label={`Show ${g.title}`}
+              aria-current={i === at}
+              onClick={() => onIndex(i)}
+              className="group flex h-6 cursor-pointer items-center px-[3px]"
+            >
+              <span
+                className={cn(
+                  "block h-2 rounded-full transition-all",
+                  i === at ? "w-5 bg-white" : "w-2 bg-white/40 group-hover:bg-white/70",
+                )}
+              />
+            </button>
+          ))}
           <button
             type="button"
-            onClick={() => go(index + 1)}
+            onClick={() => go(1)}
             aria-label="Next game"
-            className="absolute top-1/2 right-3 hidden -translate-y-1/2 cursor-pointer rounded-full bg-black/40 p-2 text-white backdrop-blur-sm transition-colors hover:bg-black/70 sm:block"
+            className={cn(arrow, at === n - 1 && "invisible")}
           >
-            <ChevronRight className="size-6" />
+            <ChevronRight className="size-5" />
           </button>
-          <div className="absolute right-4 bottom-4 flex sm:right-6 sm:bottom-6">
-            {games.map((g, i) => (
-              <button
-                key={g.id}
-                type="button"
-                aria-label={`Show ${g.title}`}
-                aria-current={i === index}
-                onClick={() => go(i)}
-                className="group flex h-6 cursor-pointer items-center px-[3px]"
-              >
-                <span
-                  className={cn(
-                    "block h-2 rounded-full transition-all",
-                    i === index ? "w-5 bg-white" : "w-2 bg-white/40 group-hover:bg-white/70",
-                  )}
-                />
-              </button>
-            ))}
-          </div>
-        </>
+        </div>
       )}
     </section>
   );

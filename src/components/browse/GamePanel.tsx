@@ -108,9 +108,11 @@ type GamePanelProps = {
   onFavourite: (favourite: boolean) => void;
   /** The patch it plays with changed (its saves are the patched game's own). */
   onPatch: (patch: string | null) => void;
+  /** Where the focus goes once the panel has closed (what opened it). */
+  returnFocus?: () => void;
 };
 
-export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, onPatch }: GamePanelProps) {
+export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, onPatch, returnFocus }: GamePanelProps) {
   // The last game stays drawn while the panel slides out after closing.
   const [shown, setShown] = useState(game);
   useEffect(() => {
@@ -122,7 +124,7 @@ export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, o
   return (
     // Moving the focus to another card (the pad, the keyboard) switches the panel rather than
     // closing it.
-    <SidePanel open={!!game} onClose={onClose} keepOpenOn="[data-game-card]">
+    <SidePanel open={!!game} onClose={onClose} keepOpenOn="[data-game-card]" returnFocus={returnFocus}>
       {shown && (
         <>
           <div className="relative">
@@ -134,7 +136,8 @@ export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, o
               <X className="size-5" />
             </Dialog.Close>
           </div>
-          <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-2 pb-6">
+          {/* Keyed by the game, so another game's details start at their top, title in view. */}
+          <div key={shown.id} className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-2 pb-6">
             <div className="flex items-start gap-4">
               <div className="min-w-0 flex-1">
                 <Dialog.Title className="text-2xl leading-tight font-black">{shown.title}</Dialog.Title>

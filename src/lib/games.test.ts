@@ -13,11 +13,13 @@ import {
   knowsRatings,
   letterOf,
   maxPlayers,
+  panelFromUrl,
   partsLabel,
   sortGames,
   stepStop,
   stripWindow,
   urlWithGame,
+  urlWithPanel,
   valueCounts,
 } from "./games";
 
@@ -244,6 +246,16 @@ describe("the panel's URL", () => {
     expect(urlWithGame("http://x/system/?id=nes", 42)).toBe("/system/?id=nes&game=42");
     expect(urlWithGame("http://x/system/?id=nes&game=42", null)).toBe("/system/?id=nes");
     expect(urlWithGame("http://x/system/?id=nes&game=1", 7)).toBe("/system/?id=nes&game=7");
+  });
+
+  it("names one of a screen's panels at a time", () => {
+    // Home has two panels on a game (Continue's and the details). Going from one to the other
+    // replaces the parameter, so the URL never names both and Back never reopens the first.
+    const keys = ["game", "details"] as const;
+    expect(panelFromUrl("?details=9", keys)).toEqual({ key: "details", id: 9 });
+    expect(panelFromUrl("?game=0&details=x", keys)).toBeNull();
+    expect(urlWithPanel("http://x/?game=42", keys, { key: "details", id: 42 })).toBe("/?details=42");
+    expect(urlWithPanel("http://x/?a=1&details=42", keys, null)).toBe("/?a=1");
   });
 });
 

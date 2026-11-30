@@ -22,7 +22,7 @@ import {
   Tv,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ADMIN_NAV_GROUPS, type AdminNavItem, findAdminNavGroup, findAdminNavItem } from "../lib/adminNav";
 import type { SystemSummary, User } from "../lib/api";
 import { signOut as endSignIn } from "../lib/auth";
@@ -350,6 +350,27 @@ export default function SideNav({ section }: SideNavProps) {
   const [focused, setFocused] = useState(false);
   const [menus, setMenus] = useState(0);
   const intent = useRef(0);
+  const brand = useRef<HTMLAnchorElement>(null);
+
+  // Where the brand ends, for a header on its line (`BRAND_LINE`): measured, as its width is the
+  // font's. Before paint, so a header never draws under the brand first.
+  useLayoutEffect(() => {
+    const el = brand.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const { right, width } = el.getBoundingClientRect();
+      // Hidden on a phone (no width): the header there has a line of its own.
+      if (width) root.style.setProperty(BRAND_END, `${right}px`);
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    return () => {
+      resize.disconnect();
+      root.style.removeProperty(BRAND_END);
+    };
+  }, []);
 
   // Stays open while one of its menus is.
   const onMenu = (open: boolean) => setMenus((n) => Math.max(0, n + (open ? 1 : -1)));
@@ -359,6 +380,7 @@ export default function SideNav({ section }: SideNavProps) {
     <>
       {/* The brand, in the corner above the dock. */}
       <a
+        ref={brand}
         href="/"
         aria-label="SovEmu home"
         className="fixed top-4 left-4 z-40 hidden items-center gap-2 text-lg font-black tracking-tight text-white drop-shadow md:flex"
@@ -403,3 +425,15 @@ export default function SideNav({ section }: SideNavProps) {
 
 /** Space for the navigation: the dock's column on a monitor, the tab bar on a phone. */
 export const NAV_SPACE = "md:pl-16 pb-14 md:pb-0";
+
+/** The CSS variable holding where the brand ends, from the window's left edge. */
+const BRAND_END = "--brand-end";
+
+/**
+ * A screen's header on the brand's line, after it and centred on it, as the Android app's
+ * headers are (beside the dock, md and up; a phone has no brand, and the header keeps its own
+ * line). For a header at the very top of its page (the page has no top padding from md up) that
+ * starts 6rem from the window's left edge: the dock's column and a 2rem gutter. The line is
+ * 3.75rem tall, its middle the brand's (1rem down, 1.75rem tall).
+ */
+export const BRAND_LINE = "md:h-15 md:pl-[max(0px,calc(var(--brand-end,7.5rem)_+_1.5rem_-_6rem))]";

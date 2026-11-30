@@ -1,7 +1,7 @@
 // The home screen: a hero of featured games over rows (continue playing, systems, recently
 // added), as Sovereign's home. Moving between them with a pad or the keyboard, and which
 // picture each game shows, are worked out here.
-import type { Game, RecentGame } from "./api";
+import type { Collection, Game, HomeFeed, RecentGame } from "./api";
 import type { NavAction } from "./nav";
 
 /** Where the focus is: a row, and the column last focused in every row. */
@@ -10,7 +10,8 @@ export interface Focus {
   cols: number[];
 }
 
-/** Rows that wrap at their ends (the hero) rather than stopping. */
+/** A row's length, and whether it wraps at its ends (the card rows) rather than stopping (the
+ *  hero, which never wraps). */
 export interface RowShape {
   length: number;
   wraps?: boolean;
@@ -56,6 +57,35 @@ export function nextScroll(left: number, width: number, total: number, dir: -1 |
   const atEnd = dir > 0 ? left >= max - 4 : left <= 4;
   if (atEnd) return dir > 0 ? 0 : max;
   return Math.min(max, Math.max(0, left + dir * width * SCROLL_STEP));
+}
+
+/** The hero's game after `index` when it moves on by itself, or null where it stops: at the
+ *  last game (it never wraps round to the first), or with fewer than two. */
+export function heroAdvance(index: number, count: number): number | null {
+  return index < count - 1 ? index + 1 : null;
+}
+
+/** The hero's game a step (`dir`) from `index`: the ends are ends. */
+export function heroStep(index: number, dir: -1 | 1, count: number): number {
+  return Math.min(Math.max(index + dir, 0), Math.max(0, count - 1));
+}
+
+/** The game `id` from any of Home's rows (or a collection's), or null if none shows it: what a
+ *  details panel named in the URL opens on. */
+export function homeGame(feed: HomeFeed, collections: Pick<Collection, "games">[], id: number): Game | null {
+  const rows: Game[][] = [
+    feed.featured,
+    feed.recent,
+    feed.favourites,
+    feed.added,
+    feed.topRated,
+    ...collections.map((c) => c.games),
+  ];
+  for (const row of rows) {
+    const found = row.find((g) => g.id === id);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** The hero's backdrop: a screenshot-style image if there is one, else the box art (large). */

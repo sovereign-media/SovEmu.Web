@@ -45,19 +45,19 @@ test("a Continue playing card opens Home's panel, and Back comes back to it", as
   await expect(page).toHaveURL(/\/\?game=\d+$/);
   await page.screenshot({ path: "test-results/continue-panel.png" });
 
-  // Game details: the game's own panel, on its system's page.
+  // Game details: the game's own panel, over Home in Continue's place; never the system page.
   await panel.getByRole("button", { name: "Game details" }).click();
-  await expect(page).toHaveURL(/\/system\/\?id=nes&game=\d+$/);
-  await expect(
-    page.getByRole("dialog", { name: "Stand-in Quest" }).getByText("Not played yet", { exact: false }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/\/\?details=\d+$/);
+  const details = page.getByRole("dialog", { name: "Stand-in Quest" });
+  await expect(details.getByRole("button", { name: /favourite/i })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 
-  // Back: Home, with the panel open again; Back again closes it.
-  await page.goBack();
-  await expect(page.getByRole("dialog", { name: "Stand-in Quest" })).toBeVisible();
+  // Back closes the details onto Home (the details took Continue's place, so it does not return),
+  // and the focus is back on the Continue card that opened them.
   await press(page, "Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("section", { hasText: "Continue playing" }).getByRole("button").first()).toBeFocused();
 });
 
 test("the pad moves between the panel's buttons and presses one", async ({ page }) => {
@@ -70,5 +70,8 @@ test("the pad moves between the panel's buttons and presses one", async ({ page 
   await expect(page.getByRole("dialog", { name: "Stand-in Quest" })).toBeVisible();
   await press(page, "ArrowRight");
   await press(page, "Enter");
-  await expect(page).toHaveURL(/\/system\/\?id=nes&game=\d+$/);
+  await expect(page).toHaveURL(/\/\?details=\d+$/);
+  // The details take Continue's place: one panel, once Continue's has slid out.
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "Stand-in Quest" })).toBeVisible();
 });

@@ -329,12 +329,7 @@ function InfoBar({ game, system }: InfoBarProps) {
       {game && (
         <div key={game.id} className="flex min-w-0 flex-1 animate-[fade-in_500ms_ease-out] items-center gap-4">
           {game.thumb && <img src={game.thumb} alt="" className="aspect-[3/4] h-12 shrink-0 rounded object-contain" />}
-          <span
-            className="shrink-0 rounded-md px-2 py-0.5 text-xs font-black text-white"
-            style={{ background: system?.color ?? "var(--color-accent)" }}
-          >
-            {system?.short ?? game.system.toUpperCase()}
-          </span>
+          {/* The system by its name, after the title: no short-name chip. */}
           <span className="min-w-0 truncate text-xl font-bold text-white">{game.title}</span>
           {system && <span className="shrink-0 truncate text-sm text-slate-400">{system.name}</span>}
           {date && <Fact icon={<CalendarDays />} text={date} />}

@@ -1,6 +1,6 @@
 // Home's panel for a game in "Continue playing": where the player left off (the auto save's
-// screenshot), when, and Continue; Game details goes on to the game's own panel on its system's
-// page (Start over, the other saves, the description). The Android and iOS apps show the same.
+// screenshot), when, and Continue; Game details goes on to the game's own panel, over Home
+// (Start over, the other saves, the description). The Android and iOS apps show the same.
 
 import { History, Info, Play, Save, X } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -55,9 +55,10 @@ function LeftOff({ game, color, short }: LeftOffProps) {
 
 type ContinuePanelProps = {
   game: RecentGame | null;
-  /** A system's colour and short name, by its id. */
+  /** A system's colour, short name and full name, by its id. */
   colorOf: (system: string) => string;
   shortOf: (system: string) => string;
+  nameOf: (system: string) => string;
   /** The button the pad or keyboard is on, ringed; null while the mouse is in use. */
   focused: ResumeButton | null;
   onClose: () => void;
@@ -66,7 +67,16 @@ type ContinuePanelProps = {
   onDetails: () => void;
 };
 
-export function ContinuePanel({ game, colorOf, shortOf, focused, onClose, onPlay, onDetails }: ContinuePanelProps) {
+export function ContinuePanel({
+  game,
+  colorOf,
+  shortOf,
+  nameOf,
+  focused,
+  onClose,
+  onPlay,
+  onDetails,
+}: ContinuePanelProps) {
   // The last game stays drawn while the panel slides out after closing.
   const [shown, setShown] = useState(game);
   useEffect(() => {
@@ -85,15 +95,11 @@ export function ContinuePanel({ game, colorOf, shortOf, focused, onClose, onPlay
               <X className="size-5" />
             </Dialog.Close>
           </div>
-          <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-4 pb-6">
+          {/* Keyed by the game, so each opens at its top, title in view. */}
+          <div key={shown.id} className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-4 pb-6">
             <div>
-              <span
-                className="inline-block rounded px-2 py-0.5 text-xs font-bold text-white"
-                style={{ background: colorOf(shown.system) }}
-              >
-                {shortOf(shown.system)}
-              </span>
-              <Dialog.Title className="mt-2.5 text-2xl leading-tight font-black">{shown.title}</Dialog.Title>
+              <Dialog.Title className="text-2xl leading-tight font-black">{shown.title}</Dialog.Title>
+              <p className="mt-1 truncate text-sm font-semibold text-slate-300">{nameOf(shown.system)}</p>
               {shown.release && <p className="mt-1 text-sm font-medium text-amber-200/90">{shown.release}</p>}
             </div>
             <div className="grid gap-1.5">

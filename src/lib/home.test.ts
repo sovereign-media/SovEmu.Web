@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { Game } from "./api";
-import { byline, cardArt, heroArt, moveFocus, nextScroll, type RowShape, resumeNav, startFocus } from "./home";
+import type { Game, HomeFeed } from "./api";
+import {
+  byline,
+  cardArt,
+  heroAdvance,
+  heroArt,
+  heroStep,
+  homeGame,
+  moveFocus,
+  nextScroll,
+  type RowShape,
+  resumeNav,
+  startFocus,
+} from "./home";
 
 const game = (over: Partial<Game> = {}): Game => ({
   id: 7,
@@ -38,8 +50,8 @@ const game = (over: Partial<Game> = {}): Game => ({
 });
 
 describe("home focus", () => {
-  // Hero (wraps), continue playing (empty), systems, recently added.
-  const rows: RowShape[] = [{ length: 3, wraps: true }, { length: 0 }, { length: 4 }, { length: 2 }];
+  // Hero (stops at its ends), continue playing (empty), systems (wraps), recently added.
+  const rows: RowShape[] = [{ length: 3 }, { length: 0 }, { length: 4, wraps: true }, { length: 2, wraps: true }];
 
   it("starts on the first row with something in it", () => {
     expect(startFocus(rows).row).toBe(0);
@@ -58,21 +70,71 @@ describe("home focus", () => {
     expect(moveFocus(startFocus(rows), "up", rows).row).toBe(0);
   });
 
-  it("wraps the hero, clamps the rows and remembers each row's column", () => {
+  it("stops the hero at its first and last games", () => {
+    // Left on the first featured game used to show the last: the hero is a list with ends.
     let f = startFocus(rows);
     f = moveFocus(f, "left", rows);
+    expect(f.cols[0]).toBe(0);
+    for (let i = 0; i < 5; i++) f = moveFocus(f, "right", rows);
     expect(f.cols[0]).toBe(2);
-    f = moveFocus(f, "down", rows);
-    for (let i = 0; i < 6; i++) f = moveFocus(f, "right", rows);
+  });
+
+  it("wraps a card row and remembers each row's column", () => {
+    let f = moveFocus(moveFocus(startFocus(rows), "right", rows), "down", rows);
+    f = moveFocus(f, "left", rows);
     expect(f.cols[2]).toBe(3);
+    f = moveFocus(f, "right", rows);
+    expect(f.cols[2]).toBe(0);
     f = moveFocus(moveFocus(f, "up", rows), "down", rows);
-    expect(f.cols[2]).toBe(3);
-    expect(f.cols[0]).toBe(2);
+    expect(f.cols[2]).toBe(0);
+    expect(f.cols[0]).toBe(1);
   });
 
   it("keeps a remembered column inside a row that shrank", () => {
     const f = { row: 2, cols: [0, 0, 9, 0] };
     expect(moveFocus(f, "accept", rows).cols[2]).toBe(3);
+  });
+});
+
+describe("the hero", () => {
+  it("moves on by itself up to the last game, and stops there", () => {
+    // It used to go round to the first: a player watching it saw the list start again.
+    expect(heroAdvance(0, 3)).toBe(1);
+    expect(heroAdvance(1, 3)).toBe(2);
+    expect(heroAdvance(2, 3)).toBeNull();
+  });
+
+  it("holds still with one game or none", () => {
+    expect(heroAdvance(0, 1)).toBeNull();
+    expect(heroAdvance(0, 0)).toBeNull();
+  });
+
+  it("steps between games without wrapping", () => {
+    expect(heroStep(0, -1, 3)).toBe(0);
+    expect(heroStep(0, 1, 3)).toBe(1);
+    expect(heroStep(2, 1, 3)).toBe(2);
+    expect(heroStep(0, 1, 0)).toBe(0);
+  });
+});
+
+describe("homeGame", () => {
+  const feed = (over: Partial<HomeFeed> = {}): HomeFeed => ({
+    featured: [],
+    recent: [],
+    favourites: [],
+    added: [],
+    topRated: [],
+    ...over,
+  });
+
+  it("finds a game in any row, collections included", () => {
+    // A details panel named in the URL (`?details=`) opens on a game from whichever row it was in.
+    expect(homeGame(feed({ topRated: [game({ id: 3, title: "Rated" })] }), [], 3)?.title).toBe("Rated");
+    expect(homeGame(feed(), [{ games: [game({ id: 4, title: "Kept" })] }], 4)?.title).toBe("Kept");
+  });
+
+  it("finds nothing for a game no row shows", () => {
+    expect(homeGame(feed({ added: [game({ id: 1 })] }), [], 2)).toBeNull();
   });
 });
 

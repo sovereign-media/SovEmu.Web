@@ -210,18 +210,40 @@ export const stepStop = (stops: string[], index: number, delta: -1 | 1) =>
 
 // --- The panel's URL ----------------------------------------------------------------------------
 
+/** A screen's side panel as its URL names it: which kind (the parameter, `?game=` or Home's
+ *  `?details=`) and on which game. */
+export interface PanelInUrl<K extends string> {
+  key: K;
+  id: number;
+}
+
+/** The panel a URL opens: the first of `keys` it names with a valid game id; null for none. */
+export function panelFromUrl<K extends string>(search: string, keys: readonly K[]): PanelInUrl<K> | null {
+  const params = new URLSearchParams(search);
+  for (const key of keys) {
+    const n = Number(params.get(key));
+    if (Number.isInteger(n) && n > 0) return { key, id: n };
+  }
+  return null;
+}
+
+/** `href` naming `panel`, every other of `keys` removed (one panel at a time), or none of them
+ *  for null; every other parameter is kept. */
+export function urlWithPanel<K extends string>(href: string, keys: readonly K[], panel: PanelInUrl<K> | null): string {
+  const url = new URL(href);
+  for (const key of keys) url.searchParams.delete(key);
+  if (panel) url.searchParams.set(panel.key, String(panel.id));
+  return url.pathname + url.search + url.hash;
+}
+
 /** The game a URL's `?game=` opens, if any. */
 export function gameFromUrl(search: string): number | null {
-  const n = Number(new URLSearchParams(search).get("game"));
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return panelFromUrl(search, ["game"])?.id ?? null;
 }
 
 /** `href` with `?game=` set to `id`, or removed for null; every other parameter is kept. */
 export function urlWithGame(href: string, id: number | null): string {
-  const url = new URL(href);
-  if (id === null) url.searchParams.delete("game");
-  else url.searchParams.set("game", String(id));
-  return url.pathname + url.search + url.hash;
+  return urlWithPanel(href, ["game"], id === null ? null : { key: "game", id });
 }
 
 /** A multi-part game's count in words: "3 discs", "2 disks", "2 sides" (discs when unknown). */

@@ -1,6 +1,7 @@
 // Search across every system: a field, and the matching games as a grid of covers. Typing (or a
 // pad's on-screen keyboard) searches after a pause; down or Enter goes into the results, up from
-// their top row comes back to the field; A opens a game's panel on its system's page. The query
+// their top row comes back to the field; A opens a game's panel on its system's page. The
+// heading sits on the brand's line, as a system page's does. The query
 // is kept in the URL, so coming back from that page shows the same results.
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -13,7 +14,8 @@ import { listenNav } from "../../lib/nav";
 import { FIELD, moveSearch, SEARCH_DELAY_MS, SEARCH_LIMIT } from "../../lib/search";
 import { GameCard } from "../home/Row";
 import Shell from "../Shell";
-import SideNav, { NAV_SPACE } from "../SideNav";
+import SideNav, { BRAND_LINE, NAV_SPACE } from "../SideNav";
+import { cn } from "../ui/cn";
 
 const browse = (g: Game) => go(`/system/?id=${encodeURIComponent(g.system)}&game=${g.id}`);
 
@@ -77,11 +79,13 @@ function SearchScreen() {
 
   const colorOf = (id: string) => systems.find((s) => s.id === id)?.color ?? "#4169e1";
   const shortOf = (id: string) => systems.find((s) => s.id === id)?.short ?? id.toUpperCase();
+  const nameOf = (id: string) => systems.find((s) => s.id === id)?.name ?? shortOf(id);
   const found = results ?? [];
 
   return (
-    <main className="px-6 pt-10 pb-28 md:px-8">
-      <h1 className="mb-6 text-3xl font-bold text-white">Search</h1>
+    <main className="px-6 pt-10 pb-28 md:px-8 md:pt-0">
+      {/* On the brand's line, where there is one. */}
+      <h1 className={cn("mb-6 flex items-center text-3xl font-bold text-white md:mb-4", BRAND_LINE)}>Search</h1>
       <div className="relative max-w-2xl">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-slate-500" />
         <input
@@ -138,6 +142,7 @@ function SearchScreen() {
             focused={at === i}
             color={colorOf(g.system)}
             short={shortOf(g.system)}
+            systemName={nameOf(g.system)}
             onOpen={() => browse(g)}
           />
         ))}

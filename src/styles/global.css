@@ -55,6 +55,23 @@
   image-rendering: crisp-edges;
 }
 
+/* Text over artwork: a black outline round every letter, so it reads over any picture. The
+   stroke is painted under the letters, so half its width shows outside them. */
+@utility text-outline {
+  -webkit-text-stroke: 3px black;
+  paint-order: stroke fill;
+}
+@utility text-outline-thick {
+  -webkit-text-stroke: 5px black;
+  paint-order: stroke fill;
+}
+
+/* Artwork that fades out towards its foot into whatever is behind it (the server's background),
+   rather than into a flat colour that would leave a seam over it. */
+@utility fade-out-bottom {
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+}
+
 /* Scrolls (wheel, trackpad, touch, scrollBy) with no visible scrollbar: the home rows. */
 .no-scrollbar {
   scrollbar-width: none;

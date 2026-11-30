@@ -23,10 +23,12 @@ type SidePanelProps = {
   /** A selector for what the panel stays open over when the focus moves to it (the grid's
    *  cards: moving to another switches the panel rather than closing it). */
   keepOpenOn?: string;
+  /** Where the focus goes once it has closed (what opened it); Radix's own choice otherwise. */
+  returnFocus?: () => void;
   children: ReactNode;
 };
 
-export function SidePanel({ open, onClose, keepOpenOn, children }: SidePanelProps) {
+export function SidePanel({ open, onClose, keepOpenOn, returnFocus, children }: SidePanelProps) {
   return (
     <Dialog.Root open={open} modal={false} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -52,6 +54,11 @@ export function SidePanel({ open, onClose, keepOpenOn, children }: SidePanelProp
             if (target?.closest?.(keep)) e.preventDefault();
           }}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => {
+            if (!returnFocus) return;
+            e.preventDefault();
+            returnFocus();
+          }}
           className="fixed inset-y-0 right-0 z-[42] flex w-[min(28rem,100vw)] flex-col overflow-hidden border-l border-white/10 bg-surface/85 shadow-2xl outline-none backdrop-blur-xl backdrop-saturate-150 motion-safe:data-[state=open]:animate-slide-in-right motion-safe:data-[state=closed]:animate-slide-out-right"
         >
           {children}

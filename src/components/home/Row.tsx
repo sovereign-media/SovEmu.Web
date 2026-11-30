@@ -62,11 +62,14 @@ type GameCardProps = {
   wide?: boolean;
   focused: boolean;
   color: string;
+  /** The system's short name, drawn on a card with no artwork. */
   short: string;
+  /** The system's full name, in the caption ("Super Nintendo · 24 minutes ago"). */
+  systemName: string;
   onOpen: () => void;
 };
 
-export function GameCard({ game, row, col, wide, focused, color, short, onOpen }: GameCardProps) {
+export function GameCard({ game, row, col, wide, focused, color, short, systemName, onOpen }: GameCardProps) {
   const art = cardArt(game);
   // Only the Continue row (wide) shows where the player left off.
   const shot = wide && art?.kind === "screenshot";
@@ -112,7 +115,7 @@ export function GameCard({ game, row, col, wide, focused, color, short, onOpen }
       <div className="min-w-0 px-0.5">
         <p className="truncate text-sm font-semibold">{game.title}</p>
         <p className="truncate text-xs text-slate-400">
-          {short}
+          {systemName}
           {game.lastPlayedAt && wide ? ` · ${agoFromSqlite(game.lastPlayedAt)}` : ""}
           {game.release && <span className="font-medium text-amber-200/90"> · {game.release}</span>}
         </p>

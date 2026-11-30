@@ -1,11 +1,15 @@
 // The screens load against a real server, signed in as the admin.
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+/** Home's Systems row (game cards name their systems too, in full). */
+const systemsRow = (page: Page) =>
+  page.locator("section").filter({ has: page.getByRole("heading", { name: "Systems", exact: true }) });
 
 test("home and the Systems menu list the library's systems", async ({ page }) => {
   await page.goto("/");
   for (const name of ["Nintendo Entertainment System", "Super Nintendo", "Game Boy"]) {
-    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(systemsRow(page).getByText(name, { exact: true })).toBeVisible();
   }
   // Systems sit under their makers' headings, as the Android app lists them: no submenus.
   await page.getByRole("button", { name: "Systems" }).first().click();
@@ -29,7 +33,9 @@ test("every screen has one of the backgrounds, and a system's card its photo", a
   const url = await background.evaluate((el) => getComputedStyle(el).backgroundImage.slice(5, -2));
   expect((await page.request.get(url)).ok()).toBe(true);
 
-  const photo = page.getByRole("button", { name: /Super Nintendo/ }).locator("img");
+  const photo = systemsRow(page)
+    .getByRole("button", { name: /Super Nintendo/ })
+    .locator("img");
   await expect(photo).toBeVisible();
   expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await page.screenshot({ path: "test-results/home-background.png" });

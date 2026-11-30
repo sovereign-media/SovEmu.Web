@@ -1,5 +1,5 @@
-// One system's games as a grid of covers, after Sovereign's browse pages: a header with a capsule
-// of chips (Sort, Filters, Jump), the grid, and a side panel with the chosen game's details.
+// One system's games as a grid of covers, after Sovereign's browse pages: a header on the brand's
+// line (the system's name; the count beside a capsule of chips: Sort, Filters, Jump), the grid, and a side panel with the chosen game's details.
 // The panel has its own URL (`/system/?id=nes&game=42`): opening one there opens the panel, Back
 // closes it, and moving between games with it open replaces the URL rather than stacking it.
 //
@@ -37,7 +37,7 @@ import { JumpButton, JumpStrip } from "./browse/JumpStrip";
 import { PartIcon } from "./browse/PartIcon";
 import { CHIP, CHIP_ON, TabStrip, TabStripDivider } from "./browse/TabStrip";
 import Shell from "./Shell";
-import SideNav, { NAV_SPACE } from "./SideNav";
+import SideNav, { BRAND_LINE, NAV_SPACE } from "./SideNav";
 import { cn } from "./ui/cn";
 import { useGameInUrl } from "./useGameInUrl";
 
@@ -119,7 +119,7 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
         <p className="truncate text-xs text-slate-400">
           {game.release && <span className="font-medium text-amber-200/90">{game.release} · </span>}
           {[
-            game.releaseDate?.slice(0, 4) || game.tags[0] || system.short,
+            game.releaseDate?.slice(0, 4) || game.tags[0] || system.name,
             players !== null && players >= 2 ? `${players} players` : null,
           ]
             .filter(Boolean)
@@ -322,30 +322,26 @@ function Games() {
         }}
       />
       {/* The panel floats over the grid; the grid never reflows for it. */}
-      <main className="px-4 pt-10 pb-24 sm:px-8">
-        {/* The header: the system, and the chips beside it where there is room. */}
-        <div className="mb-6 flex flex-col gap-4 pt-4 lg:flex-row lg:items-center lg:justify-between">
-          <h1 className="flex flex-wrap items-baseline gap-3 text-3xl font-bold tracking-tight">
-            <span
-              className="self-center rounded-lg px-2.5 py-1 text-sm font-black"
-              style={{ background: system.color }}
-            >
-              {system.short}
-            </span>
-            {system.name}
-            <span className="text-sm font-normal text-slate-400">
-              {shown.length === games.length ? `${games.length} games` : `${shown.length} of ${games.length}`}
-            </span>
+      <main className="px-4 pt-10 pb-24 sm:px-8 md:pt-0">
+        {/* The header, on the brand's line where there is one: the system's name in the middle of
+            the space between the brand and the controls, and the count beside the controls it
+            answers to. */}
+        <header className={cn("mb-6 flex flex-col gap-4 md:flex-row md:items-center", BRAND_LINE)}>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3 md:justify-center">
+            <h1 className="min-w-0 truncate text-3xl font-bold tracking-tight">{system.name}</h1>
             {system.biosMissing && (
               <a
                 href={biosHref(isAdmin, system.id)}
-                className="flex items-center gap-1.5 self-center rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 [&_svg]:size-3.5"
+                className="flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 [&_svg]:size-3.5"
               >
                 <Microchip /> BIOS missing: games will not start
               </a>
             )}
-          </h1>
-          <div className="flex min-w-0">
+          </div>
+          <div className="flex min-w-0 items-center gap-4">
+            <span data-game-count className="shrink-0 text-sm text-slate-400 tabular-nums">
+              {shown.length === games.length ? `${games.length} games` : `${shown.length} of ${games.length}`}
+            </span>
             <TabStrip label="Sort, filter and jump">
               <SortChip sort={sort} onSort={changeSort} />
               <TabStripDivider />
@@ -360,7 +356,7 @@ function Games() {
               {showJump && <JumpButton onClick={openJump} disabled={!canJump} />}
             </TabStrip>
           </div>
-        </div>
+        </header>
 
         {shown.length ? (
           <div ref={grid} className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-6">

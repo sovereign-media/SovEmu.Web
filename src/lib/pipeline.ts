@@ -4,7 +4,7 @@
 import type { Pipeline } from "./protocol";
 import type { StatItem } from "./stats";
 
-const CODECS: Record<string, string> = { h264: "H.264", vp8: "VP8", opus: "Opus" };
+const CODECS: Record<string, string> = { h264: "H.264", vp8: "VP8", vp9: "VP9", opus: "Opus" };
 const ENCODERS: Record<string, string> = { vaapi: "VA-API", nvenc: "NVENC", x264: "x264", libvpx: "libvpx" };
 
 /** `h264` → `H.264`; an unknown name as it came. */

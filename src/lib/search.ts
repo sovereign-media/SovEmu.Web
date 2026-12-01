@@ -1,5 +1,7 @@
 // Search across every system: where the pad or keyboard focus goes on the search page. The focus
-// is the search field (FIELD) or a result, by index, in a grid `columns` wide.
+// is the search field (row FIELD) or a card in one of the rows, a row per system; as on Home,
+// each row keeps the column it was last left on.
+import { type Focus, moveFocus } from "./home";
 import type { NavAction } from "./nav";
 
 export const FIELD = -1;
@@ -7,29 +9,16 @@ export const FIELD = -1;
 /** How long typing must pause before the server is asked. */
 export const SEARCH_DELAY_MS = 200;
 
-/** How many results the server sends by default (`Query.search`). */
-export const SEARCH_LIMIT = 48;
+/** The focus in the field, each row starting at its first card. */
+export const fieldFocus = (rows: number[]): Focus => ({ row: FIELD, cols: rows.map(() => 0) });
 
-/** The focus after `action`: down from the field enters the grid, up from its top row leaves it. */
-export function moveSearch(at: number, action: NavAction, count: number, columns: number): number {
-  const cols = Math.max(1, columns);
-  if (count === 0) return FIELD;
-  if (at === FIELD) return action === "down" ? 0 : FIELD;
-  switch (action) {
-    case "up":
-      return at < cols ? FIELD : at - cols;
-    case "down":
-      // Down from a row above a short last row lands on its last card, as a grid does.
-      return at + cols < count ? at + cols : Math.floor(at / cols) < Math.floor((count - 1) / cols) ? count - 1 : at;
-    case "left":
-      return at % cols === 0 ? at : at - 1;
-    case "right":
-      return at % cols === cols - 1 || at === count - 1 ? at : at + 1;
-    case "pageUp":
-      return Math.max(0, at - cols * 3);
-    case "pageDown":
-      return Math.min(count - 1, at + cols * 3);
-    default:
-      return at;
-  }
+/** The focus after `action`, for rows `rows` long: down from the field enters the first row, up
+ *  from the first row leaves it; left and right stay in the row and stop at its ends. */
+export function moveSearch(focus: Focus, action: NavAction, rows: number[]): Focus {
+  const shapes = rows.map((length) => ({ length }));
+  const first = rows.findIndex((n) => n > 0);
+  if (first < 0) return fieldFocus(rows);
+  if (focus.row === FIELD) return action === "down" ? { ...focus, row: first } : focus;
+  if (action === "up" && focus.row <= first) return { ...focus, row: FIELD };
+  return moveFocus(focus, action, shapes);
 }

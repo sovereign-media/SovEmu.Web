@@ -114,6 +114,8 @@ type AdminStatusQuery = ResultOf<typeof AdminStatusDocument>;
 type BiosQueryResult = ResultOf<typeof BiosQuery>;
 type JobsQueryResult = ResultOf<typeof JobsQuery>;
 /** A game being played, as the admin's sessions page shows it. */
+/** One system's row of search results. */
+export type SearchGroup = ResultOf<typeof SearchQuery>["searchBySystem"][number];
 export type ActiveSession = ResultOf<typeof ActiveSessionsQuery>["activeSessions"][number];
 /** A game that failed to start, or crashed, as the admin's sessions page shows it. */
 /** What the admin Overview's cards read. */
@@ -276,8 +278,8 @@ export const api = {
   patches: async (gameId: number) => (await request(PatchesDocument, { id: gameId })).game.patches,
   /** Plays the game with a patch from now on, or the original (`null`). */
   setPatch: (gameId: number, patchId: number | null) => request(SetPatchMutation, { gameId, patchId }),
-  /** Games from every system matching every word of `text`, best first. */
-  search: async (text: string) => (await request(SearchQuery, { text })).search,
+  /** The games matching every word of `text`, a group per system: the best match's first. */
+  search: async (text: string) => (await request(SearchQuery, { text })).searchBySystem,
   /** The ids of this user's and the shared collections that hold the game (one table: never the same id). */
   collectionIds: async (gameId: number) => {
     const { game } = await request(CollectionIdsQuery, { id: gameId });

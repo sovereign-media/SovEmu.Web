@@ -28,7 +28,7 @@ export function Row({ title, icon, children }: RowProps) {
   };
   const arrow = "rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white";
   return (
-    <section className="min-w-0">
+    <section aria-label={title} className="min-w-0">
       <div className="mb-3 flex items-center justify-between px-8">
         <h2 className="flex items-center gap-2 text-lg font-bold [&_svg]:size-5 [&_svg]:text-slate-400">
           {icon}

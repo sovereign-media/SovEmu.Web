@@ -7,6 +7,8 @@
 // newer than the last one asked about is counted once. What it cannot see is the controller's
 // own processing and the radio's fixed delay: the numbers are rough.
 
+import { CLIENT_NOUN } from "./clientNoun";
+
 /** How long the check times, from the first report. */
 export const CHECK_DURATION_MS = 3000;
 /** How long to wait for the first report before giving up. */
@@ -32,15 +34,13 @@ export interface LatencyResult {
   detail: string;
 }
 
-const SLOW_ADVICE =
-  "A controller on a cable or with its own USB receiver, or a clear line of sight to this device, may help.";
+const SLOW_ADVICE = `A controller on a cable or with its own USB receiver, or a clear line of sight to this ${CLIENT_NOUN}, may help.`;
 
 /** Shown while the check runs. */
 export const CHECK_INSTRUCTION = "Move the left stick in circles (or squeeze a trigger)…";
 
 /** Shown with every result, and while checking: what the numbers are, and aren't. */
-export const CHECK_HELP =
-  "Rough numbers. This times how often the controller sends its state to this device, which is most of the delay a wireless controller adds. It can't see the controller's own processing or the radio's fixed delay, so two controllers with the same result can still differ. It needs an analog stick or trigger: buttons and the D-pad only send when pressed or released, so they can't be timed.";
+export const CHECK_HELP = `Rough numbers. This times how often the controller sends its state to this ${CLIENT_NOUN}, which is most of the delay a wireless controller adds. It can't see the controller's processing or the radio's fixed delay, so two controllers with the same result can still differ. It needs an analog stick or trigger. Buttons and the D-pad only send when pressed or released, so they can't be timed.`;
 
 /** A controller with no analog stick or trigger. */
 export const CHECK_NO_ANALOG =

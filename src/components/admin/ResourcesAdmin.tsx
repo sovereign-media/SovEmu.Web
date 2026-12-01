@@ -86,8 +86,8 @@ type UsageProps = { r: ServerResources };
 function Usage({ r }: UsageProps) {
   const u = r.usage;
   if (!u) return <p className="mt-4 text-sm text-slate-400">{r.usageNote}</p>;
-  const cores = `of ${formatCores(u.allowedCores)} ${u.cpuLimited ? "(the container's quota)" : "(no quota: the host's)"}`;
-  const memory = `${formatBytes(u.memoryUsedBytes)} of ${formatBytes(u.memoryLimitBytes)} ${u.memoryLimited ? "(the container's limit)" : "(no limit: the host's)"}`;
+  const cores = `of ${formatCores(u.allowedCores)} ${u.cpuLimited ? "(the container's quota)" : "(no quota, so every core on the server)"}`;
+  const memory = `${formatBytes(u.memoryUsedBytes)} of ${formatBytes(u.memoryLimitBytes)} ${u.memoryLimited ? "(the container's limit)" : "(no limit, so all the server's memory)"}`;
   return (
     <div className="mt-4 grid gap-4 sm:grid-cols-2">
       <Meter
@@ -272,7 +272,7 @@ function Resources() {
   const u = r.usage;
   return (
     <>
-      <AdminSection title="Host" icon={<Cpu />}>
+      <AdminSection title="Server" icon={<Cpu />}>
         <Host host={r.host} />
       </AdminSection>
 

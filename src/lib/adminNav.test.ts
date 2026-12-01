@@ -16,7 +16,7 @@ describe("the admin menu", () => {
   });
 
   it("titles a page by its group", () => {
-    expect(adminDocumentTitle("/admin/users/")).toBe("Users & Devices · Users");
+    expect(adminDocumentTitle("/admin/users/")).toBe("Users & Clients · Users");
     expect(adminDocumentTitle("/admin/")).toBe("Library");
     expect(adminDocumentTitle("/admin/unknown/")).toBe("Admin");
   });

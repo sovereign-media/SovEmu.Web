@@ -162,7 +162,7 @@ test("the Activity page shows who did what, filters it, and exports it as CSV", 
   expect(text).toContain("Added an account,activity-kid,viewer");
 });
 
-test("the Devices page lists every sign-in and signs one out; a user's page lists theirs", async ({ page }) => {
+test("the Clients page lists every sign-in and signs one out; a user's page lists theirs", async ({ page }) => {
   await page.goto("/admin/devices/");
   // A second account, signed in as an app would (the password grant), through the API.
   const ok = await page.evaluate(async () => {
@@ -208,7 +208,7 @@ test("the Devices page lists every sign-in and signs one out; a user's page list
   await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\/$/);
 
-  // Signed out from the Devices page: gone, while the admin's own browser stays signed in.
+  // Signed out from the Clients page: gone, while the admin's own browser stays signed in.
   await page.goto("/admin/devices/");
   await page.getByRole("button", { name: "Sign out App of devkid" }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
@@ -371,9 +371,9 @@ test("the Library page looks games up and shows each one's result", async ({ pag
   await page.screenshot({ path: "test-results/library-game-information.png", fullPage: true });
 });
 
-test("the Resources page shows the host, its use and its history", async ({ page }) => {
+test("the Resources page shows the server, its use and its history", async ({ page }) => {
   await page.goto("/admin/resources/");
-  await expect(page.getByRole("heading", { name: "Host" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Server", exact: true })).toBeVisible();
   await expect(page.getByText("Memory", { exact: true }).first()).toBeVisible();
   // In a container the meters; elsewhere (macOS) why there are none.
   await expect(page.getByRole("progressbar", { name: "CPU" }).or(page.getByText(/No cgroup to read/))).toBeVisible();

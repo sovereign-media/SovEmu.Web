@@ -58,7 +58,7 @@ function ClientErrors() {
     <AdminSection
       icon={<Bug />}
       title="What the apps reported"
-      description="Grouped by what went wrong and by app and device, the most frequent first."
+      description="Grouped by what went wrong and by app and client, the most frequent first."
       actions={
         <Segmented label="Window" value={days} options={[...WINDOWS]} onChange={(d) => (setDays(d), setOpen(null))} />
       }

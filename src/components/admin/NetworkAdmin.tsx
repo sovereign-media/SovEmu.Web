@@ -79,7 +79,7 @@ function Network() {
               </Fact>
             </Facts>
             <p className="mt-3 text-xs text-muted">
-              One port per game being played. Publish the whole range, UDP, from the host or container.
+              One port per game being played. Publish the whole range, UDP, from the server or its container.
             </p>
           </AdminSection>
 
@@ -94,7 +94,7 @@ function Network() {
             <p className="mt-3 text-xs text-muted">
               {n.publicUrlsConfigured
                 ? "From SovEmu__Http__PublicUrl."
-                : "SovEmu__Http__PublicUrl is not set, so these are this host's own: set it when people use a hostname or a proxy."}{" "}
+                : "SovEmu__Http__PublicUrl is not set, so these are the addresses the server worked out. Set it when people use a hostname or a proxy."}{" "}
               Cookies are {n.secureCookies ? "" : "not "}marked Secure (<code>SovEmu__Http__SecureCookies</code>).
             </p>
           </AdminSection>

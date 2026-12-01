@@ -70,9 +70,9 @@ type GameCardProps = {
 };
 
 export function GameCard({ game, row, col, wide, focused, color, short, systemName, onOpen }: GameCardProps) {
-  const art = cardArt(game);
   // Only the Continue row (wide) shows where the player left off.
-  const shot = wide && art?.kind === "screenshot";
+  const art = cardArt(game, wide);
+  const shot = art?.kind === "screenshot";
   return (
     <button
       type="button"

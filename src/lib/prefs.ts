@@ -3,8 +3,8 @@
 // localStorage, so every tab shares them, and read by components with `usePref`.
 import { useSyncExternalStore } from "react";
 
-/** The screensaver's choices, in minutes without input (0: never), in the order the account
- *  menu steps through them. */
+/** The screensaver's choices, in minutes without input (0: never), in the order the Account
+ *  screen steps through them. */
 export const SCREENSAVER_CHOICES = [3, 5, 10, 0] as const;
 
 export interface Prefs {
@@ -46,9 +46,8 @@ export function nextScreensaver(minutes: number): number {
   return SCREENSAVER_CHOICES[(i + 1) % SCREENSAVER_CHOICES.length];
 }
 
-/** The account menu's line for a screensaver choice. */
-export const screensaverLabel = (minutes: number) =>
-  minutes === 0 ? "Screensaver: off" : `Screensaver: after ${minutes} min`;
+/** The Account screen's chip for a screensaver choice: "After 5 minutes", or "Off". */
+export const screensaverLabel = (minutes: number) => (minutes === 0 ? "Off" : `After ${minutes} minutes`);
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

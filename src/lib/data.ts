@@ -29,6 +29,7 @@ export const queryClient = new QueryClient({
 
 export const q = {
   viewer: () => queryOptions({ queryKey: ["viewer"], queryFn: api.viewer }),
+  account: () => queryOptions({ queryKey: ["account"], queryFn: api.account }),
   users: () => queryOptions({ queryKey: ["users"], queryFn: api.users }),
   signIns: () => queryOptions({ queryKey: ["users", "sign-ins"], queryFn: api.signIns }),
   userDetails: (id: number) => queryOptions({ queryKey: ["users", id], queryFn: () => api.userDetails(id) }),

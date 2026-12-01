@@ -6,6 +6,7 @@ import type { Enum, ResultOf } from "./gql";
 import { onUnload, request } from "./graphql";
 import {
   AboutQuery,
+  AccountQuery,
   ActiveSessionsQuery,
   ActivityQuery,
   AddCheatMutation,
@@ -221,6 +222,7 @@ export type ResourceHistory = ResourceHistoryResult["resourceHistory"];
 export type ResourceRange = Enum<"ResourceRange">;
 export type AppearanceSettings = ResultOf<typeof AppearanceQuery>["appearance"];
 export type About = ResultOf<typeof AboutQuery>;
+export type AccountInfo = ResultOf<typeof AccountQuery>;
 export type TelemetryReport = ResultOf<typeof TelemetryQuery>["telemetry"];
 export type StorageReport = ResultOf<typeof StorageQuery>["storage"];
 export type NetworkReport = ResultOf<typeof NetworkQuery>["network"];
@@ -242,6 +244,8 @@ export const api = {
   signIns: async () => (await request(SignInsQuery)).signIns,
   /** Admin: one account, with its sign-ins, what it has played and its saves. */
   userDetails: async (id: number) => (await request(UserDetailsQuery, { id })).user,
+  /** The Account screen: the signed-in account and the server's build. */
+  account: () => request(AccountQuery),
   /** Admin: signs one browser or app out. */
   endSignIn: (id: string) => request(EndSignInMutation, { id }),
   /** Signs a TV in as you: the code its *Sign in with your phone* screen shows. */

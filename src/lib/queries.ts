@@ -271,6 +271,30 @@ export const UserDetailsQuery = graphql(
   [SignInFields],
 );
 
+// The Account screen: the signed-in account, and the server's build and uptime. Named the same
+// in every client.
+export const AccountQuery = graphql(`
+  query Account {
+    me {
+      user {
+        username
+        role
+      }
+      joinedAt
+      gamesPlayed
+      starts
+      lastPlayedAt
+      saveBytes
+      saveFiles
+    }
+    buildInfo {
+      version
+      revision
+      startedAt
+    }
+  }
+`);
+
 export const ApproveDeviceCodeMutation = graphql(`
   mutation ApproveDeviceCode($userCode: String!) {
     approveDeviceCode(userCode: $userCode)

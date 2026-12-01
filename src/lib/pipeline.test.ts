@@ -82,7 +82,7 @@ describe("quality notices", () => {
       icon: "wifi-alert",
     });
     expect(qualityNotice(at(5000), at(800, "client"))).toEqual({
-      line: "This device is falling behind. Playing at a lower quality.",
+      line: "This browser is falling behind. Playing at a lower quality.",
       icon: "gauge",
     });
     // Up again after the device fell behind: the connection did not improve.

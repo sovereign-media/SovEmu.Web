@@ -101,7 +101,7 @@ const SCREENS: Record<ScreenPath, [title: string, Screen: ComponentType, own: st
   "/admin/users/": ["Users", UsersAdmin, []],
   "/admin/settings/": ["Settings", SettingsAdmin, ["id"]],
   "/admin/controllers/": ["Controllers", ControllersAdmin, []],
-  "/admin/devices/": ["Devices", DevicesAdmin, []],
+  "/admin/devices/": ["Clients", DevicesAdmin, []],
   "/admin/client-errors/": ["Client errors", ClientErrorsAdmin, []],
   "/admin/resources/": ["Resources", ResourcesAdmin, []],
   "/admin/sessions/": ["Sessions", SessionsAdmin, []],

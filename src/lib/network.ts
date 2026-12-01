@@ -14,14 +14,14 @@ export function networkWarnings(n: NetworkReport): NetworkWarning[] {
   if (!n.signInAvailableHere) {
     warnings.push({
       title: `Signing in does not work at ${n.requestHost || "this address"}`,
-      detail: `Sign-in works only at the server's sign-in addresses (${n.publicUrls.join(", ")}). Add this address to SovEmu__Http__PublicUrl, or open the server at one of them. The check compares the host and port only: behind a proxy that serves HTTPS, list the https:// address.`,
+      detail: `Sign-in works only at the server's sign-in addresses (${n.publicUrls.join(", ")}). Add this address to SovEmu__Http__PublicUrl, or open the server at one of them. The check compares the hostname and port only, so behind a proxy that serves HTTPS, list the https:// address.`,
     });
   }
   if (n.advertisedIpDetected) {
     warnings.push({
       title: `Game streams go to ${n.advertisedIp}, an address the server worked out`,
       detail:
-        "That is the machine's own primary address. In a container it is the container's, which browsers cannot reach: set SovEmu__Streaming__AdvertiseAddress to the host's address.",
+        "That is the server's primary address. In a container it is the container's, which clients cannot reach, so set SovEmu__Streaming__AdvertiseAddress to the server's address.",
     });
   }
   if (n.portCount > 0 && n.portsInUse >= n.portCount) {

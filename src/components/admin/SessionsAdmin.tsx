@@ -87,14 +87,13 @@ function Details({ s }: DetailsProps) {
   const c = s.clientStats;
   if (c) {
     const ms = (x: number | null | undefined) => (x == null ? "–" : `${x.toFixed(1)} ms`);
-    if (c.inputToFrameMs != null)
-      rows.push(["Button→frame", `${ms(c.inputToFrameMs)} measured on the player's device`]);
+    if (c.inputToFrameMs != null) rows.push(["Button→frame", `${ms(c.inputToFrameMs)} measured on the client`]);
     const decoder = decoderSummary(s);
-    if (decoder) rows.push(["Player's decoder", decoder]);
+    if (decoder) rows.push(["Client's decoder", decoder]);
     const link = playerLinkLabel(s);
-    if (link) rows.push(["Player's link", link]);
+    if (link) rows.push(["Client's link", link]);
     rows.push([
-      "Player's view",
+      "Client's view",
       `input round trip ${ms(c.inputRttMs)} · network ${ms(c.netRttMs)} · decode ${ms(c.decodeMs)}`,
     ]);
   }
@@ -198,7 +197,7 @@ function Sessions() {
       <AdminSection
         icon={<MonitorPlay />}
         title="Active sessions"
-        description="Games being played now, and how each stream is made. The player's own numbers show while their stats panel is open."
+        description="Games being played now, and how each stream is made. The client's numbers show while its stats panel is open."
       >
         {sessions.data.length === 0 ? (
           <p className="mt-6 text-sm text-slate-400">No games are being played.</p>
@@ -252,7 +251,7 @@ function Sessions() {
                             {s.connected ? (
                               <span className="text-emerald-300">streaming</span>
                             ) : (
-                              <span className="text-amber-300">waiting for the player</span>
+                              <span className="text-amber-300">waiting for the client</span>
                             )}
                           </div>
                         </td>
@@ -272,7 +271,7 @@ function Sessions() {
                           ) : (
                             <span className="text-slate-400">–</span>
                           )}
-                          {client && <div className="text-xs text-slate-400">Player: {client}</div>}
+                          {client && <div className="text-xs text-slate-400">Client: {client}</div>}
                         </td>
                         <td className="py-3 whitespace-nowrap">
                           <div>{new Date(s.startedAt * 1000).toLocaleTimeString([], { timeStyle: "short" })}</div>

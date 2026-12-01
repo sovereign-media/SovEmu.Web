@@ -98,7 +98,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   },
   {
     id: "users-devices",
-    label: "Users & Devices",
+    label: "Users & Clients",
     icon: Users,
     items: [
       { href: "/admin/users/", label: "Users", title: "Accounts on this server and their roles", icon: Users },
@@ -110,14 +110,14 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       },
       {
         href: "/admin/devices/",
-        label: "Devices",
+        label: "Clients",
         title: "Every browser and app signed in, and signing one out",
         icon: MonitorSmartphone,
       },
       {
         href: "/admin/client-errors/",
         label: "Client errors",
-        title: "What went wrong in the apps, by kind and by app and device",
+        title: "What went wrong in the apps, by kind and by app and client",
         icon: Bug,
       },
     ],
@@ -179,7 +179,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         href: "/admin/resources/",
         label: "Resources",
-        title: "The host's CPU and memory, and how much the server is using",
+        title: "The server's CPU and memory, and how much SovEmu is using",
         icon: Gauge,
       },
       {

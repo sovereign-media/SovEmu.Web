@@ -1,6 +1,7 @@
 // How the stream is made, in words: the server's side from its pipeline message, the browser's
 // decoder from getStats. The stats overlay shows these rows, the admin's sessions page the same
 // names; the Android app formats them identically.
+import { CLIENT_NOUN } from "./clientNoun";
 import type { Pipeline } from "./protocol";
 import type { StatItem } from "./stats";
 
@@ -53,7 +54,7 @@ export function qualityNotice(before: Pipeline | null, now: Pipeline): QualityNo
   if (!was || !is || was === is) return null;
   if (is < was) {
     return now.video.limitedBy === "client"
-      ? { line: "This device is falling behind. Playing at a lower quality.", icon: "gauge" }
+      ? { line: `This ${CLIENT_NOUN} is falling behind. Playing at a lower quality.`, icon: "gauge" }
       : { line: "Slow connection. Playing at a lower quality.", icon: "wifi-alert" };
   }
   // Back up from a fall that was the device's: the connection had nothing to do with it.

@@ -2,10 +2,11 @@
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Game, RecentGame, SystemSummary } from "../../lib/api";
-import { cardArt, nextScroll } from "../../lib/home";
+import { CARD_HEIGHT, cardArt, cardAspect, nextScroll } from "../../lib/home";
 import { systemBadge } from "../../lib/systems";
 import { agoFromSqlite } from "../../lib/time";
 import { cn } from "../ui/cn";
+import { SaveShot } from "../ui/SaveShot";
 
 type RowProps = { title: string; icon: ReactNode; children: ReactNode };
 
@@ -70,40 +71,41 @@ type GameCardProps = {
 };
 
 export function GameCard({ game, row, col, wide, focused, color, short, systemName, onOpen }: GameCardProps) {
-  // Only the Continue row (wide) shows where the player left off.
+  // Only the Continue row (wide) shows where the player left off. A card is as tall as its row's
+  // others and as wide as its art's shape makes it, so the art fills it; art whose shape is not
+  // known yet sits whole in the usual card.
   const art = cardArt(game, wide);
   const shot = art?.kind === "screenshot";
+  const aspect = cardAspect(art?.aspect, wide);
+  const height = wide ? CARD_HEIGHT.wide : CARD_HEIGHT.portrait;
   return (
     <button
       type="button"
       data-row={row}
       data-col={col}
       onClick={onOpen}
-      className={cn("group grid shrink-0 cursor-pointer gap-2 text-left outline-none", wide ? "w-72" : "w-40")}
+      className="group grid shrink-0 cursor-pointer gap-2 text-left outline-none"
+      style={{ width: height * aspect }}
     >
       <div
         className={cn(
           "relative grid place-items-center overflow-hidden rounded-xl border border-white/10 shadow-xl transition-all duration-200",
-          wide ? "aspect-video" : "aspect-[3/4]",
           ring(focused),
         )}
-        style={
-          shot
-            ? { background: "black" }
-            : { background: `linear-gradient(145deg, ${color}, color-mix(in srgb, ${color} 30%, black))` }
-        }
+        style={{
+          height,
+          background: shot ? "black" : `linear-gradient(145deg, ${color}, color-mix(in srgb, ${color} 30%, black))`,
+        }}
       >
-        {/* Where the player left off: the whole frame, never cropped, on black like a TV. */}
         {!shot && <span className="text-3xl font-black text-white/80">{short}</span>}
-        {art && (
+        {/* Where the player left off: the whole frame at the shape the player shows it. */}
+        {art && shot && <SaveShot url={art.url} aspect={art.aspect} box={aspect} />}
+        {art && !shot && (
           <img
             src={art.url}
             alt=""
             loading="lazy"
-            className={cn(
-              "absolute inset-0 size-full",
-              shot ? "pixelated object-contain" : wide ? "object-cover" : "object-contain",
-            )}
+            className={cn("absolute inset-0 size-full", art.aspect || wide ? "object-cover" : "object-contain")}
           />
         )}
         {wide && (

@@ -12,6 +12,8 @@ export interface MenuItem {
   icon?: string;
   /** An image to show beside the label. */
   image?: string;
+  /** The shape to show `image` at, width over height (a save's screenshot's); 4:3 when absent. */
+  imageAspect?: number;
   disabled?: boolean;
   /** A rule above this item, setting it apart (Quit game, as the Android app does). */
   divider?: boolean;

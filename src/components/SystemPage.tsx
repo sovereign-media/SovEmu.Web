@@ -55,11 +55,15 @@ type GameCardProps = {
 
 /** A cover in the grid. */
 function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
-  const art = game.thumb ?? game.image;
+  // At a card's size (the screenshot's 480 px copy, not the 1600 px backdrop).
+  const art = game.thumb ?? game.imageSmall;
+  const artAspect = game.thumb ? game.thumbAspect : game.imageAspect;
   const players = maxPlayers(game.players);
-  // The card takes the shape of the system's boxes; art of another shape is shown whole.
+  // The card takes the shape of the system's boxes; art of another shape is shown whole. The
+  // server gives the art's shape; art it has not measured yet is measured once it loads.
   const aspect = system.boxAspect || DEFAULT_ASPECT;
-  const [fit, setFit] = useState<"cover" | "contain">("cover");
+  const [measured, setMeasured] = useState<"cover" | "contain">("cover");
+  const fit = artAspect ? artFit(artAspect, aspect) : measured;
   return (
     <button
       type="button"
@@ -89,7 +93,7 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
             src={art}
             alt=""
             loading="lazy"
-            onLoad={(e) => setFit(artFit(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight, aspect))}
+            onLoad={(e) => setMeasured(artFit(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight, aspect))}
             className={cn("absolute inset-0 size-full", fit === "cover" ? "object-cover" : "object-contain")}
           />
         )}

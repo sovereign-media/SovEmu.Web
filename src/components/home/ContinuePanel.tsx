@@ -11,6 +11,7 @@ import { ago, agoFromSqlite } from "../../lib/time";
 import { SidePanel } from "../browse/SidePanel";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
+import { SaveShot } from "../ui/SaveShot";
 
 type FactProps = { icon: ReactNode; children: ReactNode };
 
@@ -25,13 +26,15 @@ function Fact({ icon, children }: FactProps) {
 
 type LeftOffProps = { game: RecentGame; color: string; short: string };
 
-/** The auto save's screenshot, whole and on black like a TV; the game's artwork if there is none. */
+/** The auto save's screenshot, at the shape the player shows it; the game's artwork if there is
+ *  none. */
 function LeftOff({ game, color, short }: LeftOffProps) {
-  const shot = game.autoSave?.screenshotUrl;
-  if (shot) {
+  const save = game.autoSave;
+  if (save?.screenshotUrl) {
+    const aspect = save.screenshotAspect ?? 4 / 3;
     return (
-      <div className="grid aspect-video shrink-0 place-items-center bg-black">
-        <img src={shot} alt="" className="pixelated size-full object-contain" />
+      <div className="relative shrink-0" style={{ aspectRatio: aspect }}>
+        <SaveShot url={save.screenshotUrl} aspect={aspect} />
       </div>
     );
   }

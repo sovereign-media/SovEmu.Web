@@ -38,6 +38,8 @@ const game = (title: string, over: Partial<Game> = {}): Game => ({
   cover: null,
   thumb: null,
   video: null,
+  imageAspect: null,
+  thumbAspect: null,
   fileTitle: null,
   description: null,
   releaseDate: null,

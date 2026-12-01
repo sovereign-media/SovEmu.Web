@@ -140,7 +140,7 @@ function Library() {
             </Button>
             <Button
               variant="outline"
-              onClick={() => fetchMetadata(true, ["BOX_ART", "SCREENSHOT", "MARQUEE"])}
+              onClick={() => fetchMetadata(true, ["BOX_ART", "SCREENSHOT", "MARQUEE", "VIDEO"])}
               disabled={metadata.running}
             >
               <ImageDown /> Refresh artwork

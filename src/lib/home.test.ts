@@ -148,17 +148,27 @@ describe("home art", () => {
     expect(heroArt(game())).toBeNull();
   });
 
-  it("shows where the player left off on a recent game", () => {
+  it("shows where the player left off on a wide card", () => {
     const autoSave = { slot: 0, savedAt: 1700, screenshotUrl: "/media/games/7/saves/0?t=1700" };
-    expect(cardArt({ ...game({ image: "/media/games/7/image" }), autoSave })).toEqual({
+    expect(cardArt({ ...game({ image: "/media/games/7/image" }), autoSave }, true)).toEqual({
       url: "/media/games/7/saves/0?t=1700",
       kind: "screenshot",
     });
-    expect(cardArt({ ...game({ thumb: "/t" }), autoSave: { ...autoSave, screenshotUrl: null } })?.kind).toBe("art");
-    expect(cardArt(game({ thumb: "/t" }))?.kind).toBe("art");
-    // A card asks for artwork at a card's size, not the backdrop's.
-    expect(cardArt(game({ image: "/i1600", imageSmall: "/i480", thumb: "/t" }))?.url).toBe("/i480");
+    expect(cardArt({ ...game({ thumb: "/t" }), autoSave: { ...autoSave, screenshotUrl: null } }, true)?.kind).toBe(
+      "art",
+    );
+    // A portrait card is box art, even for a game with an auto save.
+    expect(cardArt({ ...game({ thumb: "/t" }), autoSave })).toEqual({ url: "/t", kind: "art" });
     expect(cardArt(game())).toBeNull();
+  });
+
+  it("gives a portrait card box art and a wide card the image, at a card's size", () => {
+    const both = game({ image: "/i1600", imageSmall: "/i480", thumb: "/t" });
+    expect(cardArt(both)?.url).toBe("/t");
+    expect(cardArt(both, true)?.url).toBe("/i480");
+    // Either falls back to the other.
+    expect(cardArt(game({ imageSmall: "/i480" }))?.url).toBe("/i480");
+    expect(cardArt(game({ thumb: "/t" }), true)?.url).toBe("/t");
   });
 
   it("builds a byline from what is known", () => {

@@ -93,14 +93,16 @@ export function heroArt(g: Pick<Game, "image" | "cover" | "thumb">): string | nu
   return g.image ?? g.cover ?? g.thumb ?? null;
 }
 
-/** A card's picture: where the player left off (the auto save's screenshot), else artwork at a
- *  card's size. */
+/** A card's picture, at a card's size. A wide (landscape) card shows where the player left off
+ *  (the auto save's screenshot), else a screenshot-style image, else the box art; a portrait card
+ *  is box-art shaped, so it shows the box art, else the image. */
 export function cardArt(
   g: Pick<Game, "imageSmall" | "thumb"> & { autoSave?: RecentGame["autoSave"] },
+  wide = false,
 ): { url: string; kind: "screenshot" | "art" } | null {
-  const shot = g.autoSave?.screenshotUrl;
+  const shot = wide ? g.autoSave?.screenshotUrl : null;
   if (shot) return { url: shot, kind: "screenshot" };
-  const art = g.imageSmall ?? g.thumb ?? null;
+  const art = (wide ? (g.imageSmall ?? g.thumb) : (g.thumb ?? g.imageSmall)) ?? null;
   return art ? { url: art, kind: "art" } : null;
 }
 

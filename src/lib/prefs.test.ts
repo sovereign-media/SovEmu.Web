@@ -27,7 +27,7 @@ describe("prefs", () => {
     expect(nextScreensaver(5)).toBe(10);
     expect(nextScreensaver(10)).toBe(0);
     expect(nextScreensaver(0)).toBe(3);
-    expect(screensaverLabel(0)).toBe("Screensaver: off");
-    expect(screensaverLabel(10)).toBe("Screensaver: after 10 min");
+    expect(screensaverLabel(0)).toBe("Off");
+    expect(screensaverLabel(10)).toBe("After 10 minutes");
   });
 });

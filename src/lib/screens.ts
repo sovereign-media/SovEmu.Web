@@ -11,6 +11,7 @@ export const SCREEN_PATHS = [
   "/play/",
   "/search/",
   "/bios/",
+  "/account/",
   "/admin/overview/",
   "/admin/",
   "/admin/users/",

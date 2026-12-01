@@ -54,6 +54,7 @@ const SystemPage = lazy(() => import("./components/SystemPage"));
 const PlayPage = lazy(() => import("./components/play/PlayPage"));
 const Search = lazy(() => import("./components/search/Search"));
 const BiosPage = lazy(() => import("./components/BiosPage"));
+const AccountPage = lazy(() => import("./components/account/Account"));
 const LibraryAdmin = lazy(() => import("./components/admin/LibraryAdmin"));
 const OverviewAdmin = lazy(() => import("./components/admin/OverviewAdmin"));
 const UsersAdmin = lazy(() => import("./components/admin/UsersAdmin"));
@@ -96,6 +97,7 @@ const SCREENS: Record<ScreenPath, [title: string, Screen: ComponentType, own: st
   "/play/": ["Playing", PlayPage, []],
   "/search/": ["Search", Search, ["q"]],
   "/bios/": ["BIOS files", BiosPage, []],
+  "/account/": ["Account", AccountPage, ["tab"]],
   "/admin/overview/": ["Overview", OverviewAdmin, []],
   "/admin/": ["Library", LibraryAdmin, []],
   "/admin/users/": ["Users", UsersAdmin, []],

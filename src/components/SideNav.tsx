@@ -1,42 +1,25 @@
 // The navigation, after Sovereign's: on a monitor a floating dock on the left edge (icons at
 // rest, labelled pills on hover or keyboard focus), on a phone a tab bar along the bottom. The
 // SovEmu wordmark sits in the corner above the dock. Entries: Home; Systems, a menu nested by
-// maker, as the Android app lists them, then the BIOS check; the account menu (music, the
-// screensaver, controllers, display filters, signing in a TV, sign out); and for admins
+// maker, as the Android app lists them, then the BIOS check; the account, the avatar, which
+// opens the Account screen (settings, signing in a TV, sign out); and for admins
 // the gear, the admin menu: a submenu per section (Library ▸ Library, Patches …;
 // `lib/adminNav.ts`).
 // Menus are Radix DropdownMenus.
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  ChevronRight,
-  Gamepad2,
-  House,
-  LogOut,
-  Microchip,
-  Monitor,
-  Music,
-  Play,
-  Search,
-  Settings,
-  Tv,
-} from "lucide-react";
+import { ChevronRight, Gamepad2, House, Microchip, Search, Settings, UserRound } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ADMIN_NAV_GROUPS, type AdminNavItem, findAdminNavGroup, findAdminNavItem } from "../lib/adminNav";
 import type { SystemSummary, User } from "../lib/api";
-import { signOut as endSignIn } from "../lib/auth";
 import { biosHref } from "../lib/bios";
 import { q } from "../lib/data";
-import { nextScreensaver, screensaverLabel, setPref, usePref } from "../lib/prefs";
 import { groupByMaker, initials, systemBadge } from "../lib/systems";
-import { DisplayFiltersDialog } from "./DisplayFiltersDialog";
-import { ControllersOverlay } from "./play/ControllersPage";
-import { SignInTvDialog } from "./SignInTvDialog";
 import { cn } from "./ui/cn";
 
 /** Which section the page belongs to, lit in the dock. */
-export type Section = "home" | "search" | "systems" | "admin" | "none";
+export type Section = "home" | "search" | "systems" | "account" | "admin" | "none";
 
 const PANE = "z-50 min-w-52 overflow-hidden rounded-xl border border-edge bg-panel py-1 shadow-2xl outline-none";
 const ROW =
@@ -149,6 +132,25 @@ type EntriesProps = {
   onMenu: (open: boolean) => void;
 };
 
+type AvatarProps = { name: string | null; shape: "dock" | "bar"; current: boolean };
+
+/** The account's entry: its initials (white on the accent, or the accent on white when the entry
+ *  is lit, itself the accent), or a figure until the user has loaded. */
+function Avatar({ name, shape, current }: AvatarProps) {
+  if (!name) return <UserRound />;
+  return (
+    <span
+      className={cn(
+        "grid place-items-center rounded-full font-bold",
+        shape === "dock" ? "size-7 text-[10px]" : "size-5 text-[8px]",
+        current && shape === "dock" ? "bg-white text-accent" : "bg-accent text-white",
+      )}
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
 /** The entries, shared by the dock and the tab bar so the two cannot drift apart. */
 function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
   const withGames = systems.filter((s) => s.gameCount > 0);
@@ -164,7 +166,7 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
     ) : (
       <a href={href} className={cn(BAR_ITEM, current && "text-white")}>
         {icon}
-        <span className="text-[10px] font-medium">{label}</span>
+        <span className="max-w-full truncate px-1 text-[10px] font-medium">{label}</span>
       </a>
     );
   return (
@@ -194,7 +196,12 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
         </DropdownMenu.Item>
       </MenuEntry>
       {shape === "dock" && <div className="mx-2 my-1 h-px bg-white/10" />}
-      <AccountMenu shape={shape} user={user} systems={systems} onMenu={onMenu} />
+      {link(
+        "/account/",
+        user?.username ?? "Account",
+        <Avatar name={user?.username ?? null} shape={shape} current={section === "account"} />,
+        section === "account",
+      )}
       {user?.isAdmin && (
         <MenuEntry
           icon={<Settings />}
@@ -207,73 +214,6 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
           <AdminMenu flat={shape === "bar"} />
         </MenuEntry>
       )}
-    </>
-  );
-}
-
-type AccountMenuProps = Omit<EntriesProps, "section">;
-
-/** The account menu, as the Android app's: always there, user loaded or not (signing out must not
- *  wait for the server to answer). Music and the screensaver change in place, the menu open. */
-function AccountMenu({ shape, user, systems, onMenu }: AccountMenuProps) {
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [tvOpen, setTvOpen] = useState(false);
-  const [controllersOpen, setControllersOpen] = useState(false);
-  const music = usePref("music");
-  const screensaver = usePref("screensaverMinutes");
-  const name = user?.username;
-  return (
-    <>
-      <MenuEntry
-        icon={
-          shape === "dock" && name ? (
-            <span className="grid size-7 place-items-center rounded-full bg-accent text-[10px] font-bold text-white">
-              {initials(name)}
-            </span>
-          ) : (
-            <LogOut />
-          )
-        }
-        label={name ?? "Account"}
-        heading={name ? `Signed in as ${name}` : "Signed in"}
-        current={false}
-        shape={shape}
-        onOpenChange={onMenu}
-      >
-        <DropdownMenu.Item
-          className={ROW}
-          onSelect={(e) => {
-            e.preventDefault();
-            setPref("music", !music);
-          }}
-        >
-          <Music /> {music ? "Music: on" : "Music: off"}
-        </DropdownMenu.Item>
-        <DropdownMenu.Item
-          className={ROW}
-          onSelect={(e) => {
-            e.preventDefault();
-            setPref("screensaverMinutes", nextScreensaver(screensaver));
-          }}
-        >
-          <Play /> {screensaverLabel(screensaver)}
-        </DropdownMenu.Item>
-        <DropdownMenu.Item className={ROW} onSelect={() => setControllersOpen(true)}>
-          <Gamepad2 /> Controllers
-        </DropdownMenu.Item>
-        <DropdownMenu.Item className={ROW} onSelect={() => setFiltersOpen(true)}>
-          <Monitor /> Display filters
-        </DropdownMenu.Item>
-        <DropdownMenu.Item className={ROW} disabled={!name} onSelect={() => setTvOpen(true)}>
-          <Tv /> Sign in a TV
-        </DropdownMenu.Item>
-        <DropdownMenu.Item className={ROW} onSelect={() => void endSignIn()}>
-          <LogOut /> Sign out
-        </DropdownMenu.Item>
-      </MenuEntry>
-      <DisplayFiltersDialog open={filtersOpen} onOpenChange={setFiltersOpen} systems={systems} />
-      {controllersOpen && <ControllersOverlay onClose={() => setControllersOpen(false)} />}
-      {name && <SignInTvDialog open={tvOpen} onOpenChange={setTvOpen} name={name} />}
     </>
   );
 }

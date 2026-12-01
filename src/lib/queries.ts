@@ -381,8 +381,11 @@ export const SetPatchMutation = graphql(`
 export const SearchQuery = graphql(
   `
   query Search($text: String!) {
-    search(text: $text) {
-      ...GameFields
+    searchBySystem(text: $text) {
+      system
+      games {
+        ...GameFields
+      }
     }
   }
 `,

@@ -1,40 +1,30 @@
-// Search across every system: a field, and the matching games as a grid of covers. Typing (or a
-// pad's on-screen keyboard) searches after a pause; down or Enter goes into the results, up from
-// their top row comes back to the field; A opens a game's panel on its system's page. The
-// heading sits on the brand's line, as a system page's does. The query
-// is kept in the URL, so coming back from that page shows the same results.
+// Search across every system: a field, and under it the matching games as a row per system, as
+// Sovereign's search shows a row per kind. The server groups them (`searchBySystem`), the system
+// with the best match first. Typing (or a pad's on-screen keyboard) searches after a pause; down
+// or Enter goes into the first row, up from it comes back to the field; A opens a game's panel on
+// its system's page. The heading sits on the brand's line, as a system page's does. The query is
+// kept in the URL, so coming back from that page shows the same results.
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Search as SearchIcon, X } from "lucide-react";
+import { Gamepad2, Search as SearchIcon, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Game, SystemSummary } from "../../lib/api";
+import type { Game, SearchGroup, SystemSummary } from "../../lib/api";
 import { q } from "../../lib/data";
 import { go } from "../../lib/go";
+import type { Focus } from "../../lib/home";
 import { listenNav } from "../../lib/nav";
-import { FIELD, moveSearch, SEARCH_DELAY_MS, SEARCH_LIMIT } from "../../lib/search";
-import { GameCard } from "../home/Row";
+import { FIELD, fieldFocus, moveSearch, SEARCH_DELAY_MS } from "../../lib/search";
+import { GameCard, Row } from "../home/Row";
 import Shell from "../Shell";
 import SideNav, { BRAND_LINE, NAV_SPACE } from "../SideNav";
 import { cn } from "../ui/cn";
 
 const browse = (g: Game) => go(`/system/?id=${encodeURIComponent(g.system)}&game=${g.id}`);
 
-/** Results laid out per row, read from the page (the grid fills the width it has). */
-function columnsOf(grid: HTMLElement | null): number {
-  const cards = grid?.children;
-  if (!cards?.length) return 1;
-  const top = (cards[0] as HTMLElement).offsetTop;
-  let n = 0;
-  while (n < cards.length && (cards[n] as HTMLElement).offsetTop === top) n++;
-  return Math.max(1, n);
-}
-
 function SearchScreen() {
   const [text, setText] = useState(() => new URLSearchParams(location.search).get("q") ?? "");
   const systems: SystemSummary[] = useQuery(q.systems()).data ?? [];
-  const [at, setAt] = useState(FIELD);
   const field = useRef<HTMLInputElement>(null);
-  const grid = useRef<HTMLDivElement>(null);
 
   // Ask after a pause in typing. Each text is its own query, so an earlier answer never
   // replaces a later one, and going back to a text shows its answer at once.
@@ -46,33 +36,49 @@ function SearchScreen() {
     return () => clearTimeout(timer);
   }, [text]);
   const answer = useQuery({ ...q.search(asked), enabled: asked !== "", placeholderData: keepPreviousData });
-  const results: Game[] | null = asked ? (answer.data ?? null) : null;
+  const results: SearchGroup[] | null = asked ? (answer.data ?? null) : null;
   const error = answer.error?.message ?? null;
+  const groups = results ?? [];
+  const lengths = groups.map((g) => g.games.length);
 
-  // The field has the browser's focus while it is the focus; a result has the ring.
+  // The field, or a card: its row (a system) and the column each row was last left on. A focus
+  // belongs to the results it was set on: new results start every row at its first card, and a
+  // focus in the rows at the first row's.
+  const [kept, setKept] = useState({ of: results, focus: fieldFocus([]) });
+  const focus =
+    kept.of === results
+      ? kept.focus
+      : { ...fieldFocus(lengths), row: kept.focus.row === FIELD || !groups.length ? FIELD : 0 };
+  const setFocus = (next: Focus) => setKept({ of: results, focus: next });
+  const at = focus.row;
+  const col = at === FIELD ? FIELD : focus.cols[at];
+  // What the pad's handler reads: the latest render's.
+  const latest = useRef({ focus, groups, lengths, results });
+  latest.current = { focus, groups, lengths, results };
+
+  // The field has the browser's focus while it is the focus; a card has the ring.
   useEffect(() => {
-    if (at === FIELD) field.current?.focus();
-    else {
-      field.current?.blur();
-      grid.current?.querySelector(`[data-col="${at}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
-  }, [at]);
+    if (at === FIELD) return void field.current?.focus();
+    field.current?.blur();
+    document
+      .querySelector(`[data-row="${at}"][data-col="${col}"]`)
+      ?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  }, [at, col]);
 
-  const latest = useRef({ at, results });
-  latest.current = { at, results };
   useEffect(() => {
     const nav = listenNav((action) => {
-      const { at, results } = latest.current;
-      const found = results ?? [];
+      const { focus, groups, lengths, results } = latest.current;
+      const setFocus = (next: Focus) => setKept({ of: results, focus: next });
       if (action === "accept") {
-        if (at === FIELD) return found.length && setAt(0);
-        return found[at] && browse(found[at]);
+        if (focus.row === FIELD) return setFocus(moveSearch(focus, "down", lengths));
+        const g = groups[focus.row]?.games[focus.cols[focus.row]];
+        return g && browse(g);
       }
       if (action === "back") {
-        if (at !== FIELD) return setAt(FIELD);
+        if (focus.row !== FIELD) return setFocus({ ...focus, row: FIELD });
         return void go("/");
       }
-      setAt(moveSearch(at, action, found.length, columnsOf(grid.current)));
+      setFocus(moveSearch(focus, action, lengths));
     });
     return nav.stop;
   }, []);
@@ -80,7 +86,6 @@ function SearchScreen() {
   const colorOf = (id: string) => systems.find((s) => s.id === id)?.color ?? "#4169e1";
   const shortOf = (id: string) => systems.find((s) => s.id === id)?.short ?? id.toUpperCase();
   const nameOf = (id: string) => systems.find((s) => s.id === id)?.name ?? shortOf(id);
-  const found = results ?? [];
 
   return (
     <main className="px-6 pt-10 pb-28 md:px-8 md:pt-0">
@@ -97,11 +102,11 @@ function SearchScreen() {
           aria-label="Search every system"
           placeholder="Search every system: titles, makers, genres"
           onChange={(e) => setText(e.target.value)}
-          onFocus={() => setAt(FIELD)}
+          onFocus={() => focus.row !== FIELD && setFocus({ ...focus, row: FIELD })}
           onKeyDown={(e) => {
-            if ((e.key === "ArrowDown" || e.key === "Enter") && found.length) {
+            if ((e.key === "ArrowDown" || e.key === "Enter") && groups.length) {
               e.preventDefault();
-              setAt(0);
+              setFocus(moveSearch(focus, "down", lengths));
             }
             if (e.key === "Escape" && text) {
               e.preventDefault();
@@ -125,26 +130,26 @@ function SearchScreen() {
         )}
       </div>
       <p className="mt-4 h-5 text-sm text-slate-400" aria-live="polite">
-        {error ??
-          (results === null
-            ? ""
-            : found.length === 0
-              ? "No games match. Try fewer words."
-              : `${found.length === SEARCH_LIMIT ? `The first ${SEARCH_LIMIT}` : found.length} game${found.length === 1 ? "" : "s"}`)}
+        {error ?? (results?.length === 0 ? "No games match. Try fewer words." : "")}
       </p>
-      <div ref={grid} className="mt-6 grid grid-cols-[repeat(auto-fill,10rem)] gap-x-4 gap-y-6">
-        {found.map((g, i) => (
-          <GameCard
-            key={g.id}
-            game={g}
-            row={0}
-            col={i}
-            focused={at === i}
-            color={colorOf(g.system)}
-            short={shortOf(g.system)}
-            systemName={nameOf(g.system)}
-            onOpen={() => browse(g)}
-          />
+      {/* A row per system, edge to edge as Home's rows are. */}
+      <div className="-mx-6 mt-4 grid gap-6 md:-mx-8">
+        {groups.map((group, row) => (
+          <Row key={group.system} title={nameOf(group.system)} icon={<Gamepad2 />}>
+            {group.games.map((g, col) => (
+              <GameCard
+                key={g.id}
+                game={g}
+                row={row}
+                col={col}
+                focused={at === row && focus.cols[row] === col}
+                color={colorOf(g.system)}
+                short={shortOf(g.system)}
+                systemName={nameOf(g.system)}
+                onOpen={() => browse(g)}
+              />
+            ))}
+          </Row>
         ))}
       </div>
     </main>

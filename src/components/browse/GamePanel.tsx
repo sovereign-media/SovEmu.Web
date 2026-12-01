@@ -28,6 +28,7 @@ import { ago, agoFromSqlite } from "../../lib/time";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import { Tooltip } from "../ui/primitives";
+import { SaveShot } from "../ui/SaveShot";
 import { GameCollections } from "./GameCollections";
 import { GamePatch } from "./GamePatch";
 import { SidePanel } from "./SidePanel";
@@ -45,18 +46,24 @@ function Art({ game, color, short }: ArtProps) {
     return () => clearTimeout(t);
   }, [game.id]);
   const still = game.image ?? game.cover ?? game.thumb;
+  const upright = !!game.image && (game.imageAspect ?? 4 / 3) < 1;
   return (
     <div
       className="relative grid aspect-video shrink-0 place-items-center overflow-hidden text-6xl font-black text-white/80"
       style={{ background: `linear-gradient(145deg, ${color}, color-mix(in srgb, ${color} 30%, black))` }}
     >
       <span>{short}</span>
+      {/* A vertical screenshot (an upright arcade game) would leave a strip of itself if it
+          filled the card: it is shown whole, over a blur of itself. */}
+      {still && upright && (
+        <img src={still} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-2xl" />
+      )}
       {still && (
         <img
           key={game.id}
           src={still}
           alt=""
-          className={cn("absolute inset-0 size-full", game.image ? "object-cover" : "object-contain")}
+          className={cn("absolute inset-0 size-full", game.image && !upright ? "object-cover" : "object-contain")}
         />
       )}
       {video && game.video && (
@@ -200,12 +207,11 @@ export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, o
                         onClick={() => onPlay(s.slot === AUTO_SLOT ? "continue" : s.slot)}
                         className="group grid w-28 gap-1 text-left outline-none"
                       >
-                        <span className="pixelated relative grid aspect-[4/3] place-items-center overflow-hidden rounded-md border-2 border-transparent bg-black/50 text-xs text-slate-500 group-hover:border-white group-focus-visible:border-white">
-                          {s.screenshotUrl ? (
-                            <img src={s.screenshotUrl} alt="" className="pixelated size-full object-cover" />
-                          ) : (
-                            name
-                          )}
+                        <span
+                          className="relative grid place-items-center overflow-hidden rounded-md border-2 border-transparent bg-black/50 text-xs text-slate-500 group-hover:border-white group-focus-visible:border-white"
+                          style={{ aspectRatio: s.screenshotAspect ?? 4 / 3 }}
+                        >
+                          {s.screenshotUrl ? <SaveShot url={s.screenshotUrl} aspect={s.screenshotAspect} /> : name}
                           <span className="absolute inset-0 hidden place-items-center bg-black/40 group-hover:grid group-focus-visible:grid">
                             <Play className="size-6 fill-current" />
                           </span>

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Game, HomeFeed } from "./api";
 import {
   byline,
+  CARD_SHAPES,
   cardArt,
+  cardAspect,
+  fitWithin,
   heroAdvance,
   heroArt,
   heroStep,
@@ -28,6 +31,8 @@ const game = (over: Partial<Game> = {}): Game => ({
   cover: null,
   thumb: null,
   video: null,
+  imageAspect: null,
+  thumbAspect: null,
   fileTitle: null,
   description: null,
   releaseDate: null,
@@ -149,16 +154,26 @@ describe("home art", () => {
   });
 
   it("shows where the player left off on a wide card", () => {
-    const autoSave = { slot: 0, savedAt: 1700, screenshotUrl: "/media/games/7/saves/0?t=1700" };
+    const autoSave = {
+      slot: 0,
+      savedAt: 1700,
+      screenshotUrl: "/media/games/7/saves/0?t=1700",
+      screenshotAspect: 4 / 3,
+    };
     expect(cardArt({ ...game({ image: "/media/games/7/image" }), autoSave }, true)).toEqual({
       url: "/media/games/7/saves/0?t=1700",
       kind: "screenshot",
+      aspect: 4 / 3,
     });
     expect(cardArt({ ...game({ thumb: "/t" }), autoSave: { ...autoSave, screenshotUrl: null } }, true)?.kind).toBe(
       "art",
     );
     // A portrait card is box art, even for a game with an auto save.
-    expect(cardArt({ ...game({ thumb: "/t" }), autoSave })).toEqual({ url: "/t", kind: "art" });
+    expect(cardArt({ ...game({ thumb: "/t", thumbAspect: 1.37 }), autoSave })).toEqual({
+      url: "/t",
+      kind: "art",
+      aspect: 1.37,
+    });
     expect(cardArt(game())).toBeNull();
   });
 
@@ -169,6 +184,35 @@ describe("home art", () => {
     // Either falls back to the other.
     expect(cardArt(game({ imageSmall: "/i480" }))?.url).toBe("/i480");
     expect(cardArt(game({ thumb: "/t" }), true)?.url).toBe("/t");
+  });
+
+  it("carries the shape of the picture it chose", () => {
+    const both = game({ imageSmall: "/i480", imageAspect: 4 / 3, thumb: "/t", thumbAspect: 0.73 });
+    expect(cardArt(both)?.aspect).toBe(0.73);
+    expect(cardArt(both, true)?.aspect).toBe(4 / 3);
+    expect(cardArt(game({ thumb: "/t" }))?.aspect).toBeNull(); // not measured yet
+  });
+
+  it("shapes a card to its art, within the card's range", () => {
+    // A SNES box makes a landscape card, a NES box a portrait one, a jewel case a square one.
+    expect(cardAspect(1.37)).toBe(1.37);
+    expect(cardAspect(0.73)).toBe(0.73);
+    expect(cardAspect(1)).toBe(1);
+    // Beyond the range the card stops and the art is trimmed; an unknown shape is the old card.
+    expect(cardAspect(19)).toBe(CARD_SHAPES.portrait.max);
+    expect(cardAspect(0.4)).toBe(CARD_SHAPES.portrait.min);
+    expect(cardAspect(null)).toBe(3 / 4);
+    // The Continue card: a 4:3 save fills a 4:3 card; an unknown one keeps 16:9.
+    expect(cardAspect(4 / 3, true)).toBe(4 / 3);
+    expect(cardAspect(0.75, true)).toBe(1);
+    expect(cardAspect(undefined, true)).toBe(16 / 9);
+  });
+
+  it("fits a picture whole in a box of another shape", () => {
+    expect(fitWithin(4 / 3, 4 / 3)).toEqual({ width: 1, height: 1 });
+    expect(fitWithin(16 / 9, 4 / 3)).toEqual({ width: 1, height: 0.75 }); // bars above and below
+    expect(fitWithin(0.75, 1)).toEqual({ width: 0.75, height: 1 }); // bars at the sides
+    expect(fitWithin(0, 1)).toEqual({ width: 1, height: 1 });
   });
 
   it("builds a byline from what is known", () => {

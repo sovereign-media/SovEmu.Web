@@ -93,17 +93,46 @@ export function heroArt(g: Pick<Game, "image" | "cover" | "thumb">): string | nu
   return g.image ?? g.cover ?? g.thumb ?? null;
 }
 
-/** A card's picture, at a card's size. A wide (landscape) card shows where the player left off
- *  (the auto save's screenshot), else a screenshot-style image, else the box art; a portrait card
- *  is box-art shaped, so it shows the box art, else the image. */
+/** A card's picture, at a card's size, with its shape (width over height; null when the server
+ *  has not measured it). A wide (landscape) card shows where the player left off (the auto
+ *  save's screenshot, at the shape the player shows it), else a screenshot-style image, else the
+ *  box art; a portrait card shows the box art, else the image. */
 export function cardArt(
-  g: Pick<Game, "imageSmall" | "thumb"> & { autoSave?: RecentGame["autoSave"] },
+  g: Pick<Game, "imageSmall" | "thumb" | "imageAspect" | "thumbAspect"> & { autoSave?: RecentGame["autoSave"] },
   wide = false,
-): { url: string; kind: "screenshot" | "art" } | null {
-  const shot = wide ? g.autoSave?.screenshotUrl : null;
-  if (shot) return { url: shot, kind: "screenshot" };
-  const art = (wide ? (g.imageSmall ?? g.thumb) : (g.thumb ?? g.imageSmall)) ?? null;
-  return art ? { url: art, kind: "art" } : null;
+): { url: string; kind: "screenshot" | "art"; aspect: number | null } | null {
+  const save = wide ? g.autoSave : null;
+  if (save?.screenshotUrl)
+    return { url: save.screenshotUrl, kind: "screenshot", aspect: save.screenshotAspect ?? null };
+  const image = g.imageSmall ? { url: g.imageSmall, kind: "art" as const, aspect: g.imageAspect ?? null } : null;
+  const box = g.thumb ? { url: g.thumb, kind: "art" as const, aspect: g.thumbAspect ?? null } : null;
+  return (wide ? (image ?? box) : (box ?? image)) ?? null;
+}
+
+/** The shapes a Home card takes, width over height: a box-art card from a tall clamshell to a
+ *  wide SNES box, a Continue card from square to 16:9. Art beyond them is trimmed to fit, and a
+ *  card whose art's shape is not known takes the fallback. */
+export const CARD_SHAPES = {
+  portrait: { min: 0.65, max: 1.5, fallback: 3 / 4 },
+  wide: { min: 1, max: 16 / 9, fallback: 16 / 9 },
+} as const;
+
+/** A Home card's height in pixels: its width varies with its art, so a row's cards line up. The
+ *  portrait card's is that of the old 160 px 3:4 card; the wide card's that of the old 288 px
+ *  16:9 one. */
+export const CARD_HEIGHT = { portrait: 640 / 3, wide: 162 } as const;
+
+/** The shape of a Home card for its art: the art's own, within the card's range. */
+export function cardAspect(aspect: number | null | undefined, wide = false): number {
+  const s = wide ? CARD_SHAPES.wide : CARD_SHAPES.portrait;
+  return aspect && aspect > 0 ? Math.min(s.max, Math.max(s.min, aspect)) : s.fallback;
+}
+
+/** Where a picture of shape `picture` sits, whole, in a box of shape `box` (each width over
+ *  height): its width and height as fractions of the box's. */
+export function fitWithin(picture: number, box: number): { width: number; height: number } {
+  if (!(picture > 0) || !(box > 0)) return { width: 1, height: 1 };
+  return picture >= box ? { width: 1, height: box / picture } : { width: picture / box, height: 1 };
 }
 
 /** "1996 · Nintendo · Platform", from what is known. */

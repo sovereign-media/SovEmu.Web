@@ -56,6 +56,7 @@ import { type StatItem, StatsSampler } from "../../lib/stats";
 import { ago } from "../../lib/time";
 import Shell from "../Shell";
 import { cn } from "../ui/cn";
+import { SaveShot } from "../ui/SaveShot";
 import { useToast } from "../ui/toast";
 import { CheatsPage } from "./CheatsPage";
 import { ControllersPage } from "./ControllersPage";
@@ -455,6 +456,7 @@ function Player() {
             label: n === AUTO_SLOT ? "Auto save" : `Slot ${n}`,
             detail: s ? `Saved ${ago(s.savedAt)}` : "Empty",
             image: s?.screenshotUrl ?? "",
+            imageAspect: s?.screenshotAspect ?? undefined,
             disabled: !s && !emptyEnabled,
             run: () => onPick(n),
           };
@@ -938,8 +940,11 @@ function MenuRow({ item, on, onPick }: MenuRowProps) {
       )}
     >
       {slot ? (
-        <div className="pixelated h-14 shrink-0 overflow-hidden rounded-md border border-white/10 bg-black [aspect-ratio:4/3]">
-          {item.image && <img src={item.image} alt="" className="pixelated size-full object-cover" />}
+        <div
+          className="relative h-14 shrink-0 overflow-hidden rounded-md border border-white/10 bg-black"
+          style={{ aspectRatio: item.imageAspect ?? 4 / 3 }}
+        >
+          {item.image && <SaveShot url={item.image} aspect={item.imageAspect} />}
         </div>
       ) : Icon ? (
         <Icon className={cn("size-[18px] shrink-0", on ? "text-white" : "text-slate-400")} />

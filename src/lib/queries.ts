@@ -20,6 +20,9 @@ export const GameFields = graphql(`
     cover: mediaUrl(kind: THUMB, width: 800)
     thumb: mediaUrl(kind: THUMB, width: 400)
     video: mediaUrl(kind: VIDEO)
+    # The pictures' shapes (width over height), so their cards take them before they load.
+    imageAspect: mediaAspect(kind: IMAGE)
+    thumbAspect: mediaAspect(kind: THUMB)
     description
     releaseDate
     developer
@@ -64,6 +67,7 @@ export const SaveFields = graphql(`
     slot
     savedAt
     screenshotUrl
+    screenshotAspect
   }
 `);
 

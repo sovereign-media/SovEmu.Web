@@ -144,7 +144,11 @@ export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, o
             </Dialog.Close>
           </div>
           {/* Keyed by the game, so another game's details start at their top, title in view. */}
-          <div key={shown.id} className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-2 pb-6">
+          <div
+            key={shown.id}
+            data-panel-list
+            className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-2 pb-6"
+          >
             <div className="flex items-start gap-4">
               <div className="min-w-0 flex-1">
                 <Dialog.Title className="text-2xl leading-tight font-black">{shown.title}</Dialog.Title>

@@ -12,8 +12,9 @@ import {
   homeGame,
   moveFocus,
   nextScroll,
+  PANEL_STEP,
+  panelScroll,
   type RowShape,
-  resumeNav,
   startFocus,
 } from "./home";
 
@@ -244,23 +245,17 @@ describe("row arrows", () => {
   });
 });
 
-describe("resumeNav", () => {
-  it("moves between Continue and Game details, staying at either end", () => {
-    expect(resumeNav("play", "right")).toEqual({ at: "details" });
-    expect(resumeNav("details", "right")).toEqual({ at: "details" });
-    expect(resumeNav("details", "left")).toEqual({ at: "play" });
-    expect(resumeNav("play", "left")).toEqual({ at: "play" });
+describe("panelScroll", () => {
+  it("steps up and down, and pages with the shoulders", () => {
+    expect(panelScroll("down", 500)).toBe(PANEL_STEP);
+    expect(panelScroll("up", 500)).toBe(-PANEL_STEP);
+    expect(panelScroll("pageDown", 500)).toBe(400);
+    expect(panelScroll("pageUp", 500)).toBe(-400);
   });
 
-  it("presses the focused button, and Back closes the panel", () => {
-    expect(resumeNav("play", "accept")).toEqual({ press: "play" });
-    expect(resumeNav("details", "accept")).toEqual({ press: "details" });
-    expect(resumeNav("details", "back")).toBe("close");
-  });
-
-  it("keeps the rows behind it still", () => {
-    for (const action of ["up", "down", "menu", "search", "pageUp", "pageDown"] as const) {
-      expect(resumeNav("play", action)).toBeNull();
+  it("leaves everything else to the panel", () => {
+    for (const action of ["left", "right", "accept", "back", "menu", "search"] as const) {
+      expect(panelScroll(action, 500)).toBeNull();
     }
   });
 });

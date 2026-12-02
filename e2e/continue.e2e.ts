@@ -1,5 +1,5 @@
-// Home's "Continue playing": a card opens Home's own panel (where the player left off, Continue,
-// Game details) rather than starting the game, and Back comes back to it. The stand-in library
+// Home's "Continue playing": a card opens the game's panel over Home, as every other card does,
+// rather than starting the game, and Back gives the focus back to the card. The stand-in library
 // has never been played, so the test puts one of its games in the row: the home feed's answer
 // is the server's own, with that one game given a play and an auto save.
 
@@ -31,47 +31,41 @@ async function withAPlayedGame(page: Page) {
   });
 }
 
-test("a Continue playing card opens Home's panel, and Back comes back to it", async ({ page }) => {
+test("a Continue playing card opens the game's panel, and Back comes back to it", async ({ page }) => {
   await withAPlayedGame(page);
   await page.goto("/");
   const row = page.locator("section", { hasText: "Continue playing" });
   await row.getByRole("button", { name: /Stand-in Quest/ }).click();
 
-  const panel = page.getByRole("dialog", { name: "Stand-in Quest" });
-  await expect(panel).toBeVisible();
-  await expect(panel.getByText("Saved 2 h ago")).toBeVisible();
-  await expect(panel.getByText(/Played 3×/)).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Continue" })).toBeVisible();
-  await expect(page).toHaveURL(/\/\?game=\d+$/);
-  await page.screenshot({ path: "test-results/continue-panel.png" });
-
-  // Game details: the game's own panel, over Home in Continue's place; never the system page.
-  await panel.getByRole("button", { name: "Game details" }).click();
+  // The game's own panel, over Home: never a panel of its own first, never the system page.
   await expect(page).toHaveURL(/\/\?details=\d+$/);
-  const details = page.getByRole("dialog", { name: "Stand-in Quest" });
-  await expect(details.getByRole("button", { name: /favourite/i })).toBeVisible();
+  const panel = page.getByRole("dialog", { name: "Stand-in Quest" });
+  await expect(panel.getByRole("button", { name: /favourite/i })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Game details" })).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(1);
 
-  // Back closes the details onto Home (the details took Continue's place, so it does not return),
-  // and the focus is back on the Continue card that opened them.
   await press(page, "Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator("section", { hasText: "Continue playing" }).getByRole("button").first()).toBeFocused();
+  await expect(row.getByRole("button").first()).toBeFocused();
 });
 
-test("the pad moves between the panel's buttons and presses one", async ({ page }) => {
+test("the pad scrolls the panel down and back up to the title", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
   await withAPlayedGame(page);
   await page.goto("/");
   await page
     .locator("section", { hasText: "Continue playing" })
     .getByRole("button", { name: /Stand-in Quest/ })
     .click();
-  await expect(page.getByRole("dialog", { name: "Stand-in Quest" })).toBeVisible();
-  await press(page, "ArrowRight");
-  await press(page, "Enter");
-  await expect(page).toHaveURL(/\/\?details=\d+$/);
-  // The details take Continue's place: one panel, once Continue's has slid out.
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  await expect(page.getByRole("dialog", { name: "Stand-in Quest" })).toBeVisible();
+  const list = page.locator("[data-panel-list]");
+  await expect(list).toBeVisible();
+  const top = () => list.evaluate((e) => e.scrollTop);
+  const room = await list.evaluate((e) => e.scrollHeight - e.clientHeight);
+  test.skip(room <= 0, "the panel fits: nothing to scroll");
+  await press(page, "ArrowDown");
+  await expect.poll(top).toBeGreaterThan(0);
+  await press(page, "PageUp");
+  await expect.poll(top).toBe(0);
+  await expect(page.getByRole("dialog", { name: "Stand-in Quest" }).getByRole("heading")).toBeInViewport();
 });

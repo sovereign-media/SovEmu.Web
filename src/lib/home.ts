@@ -140,19 +140,18 @@ export function byline(g: Game): string {
   return [g.releaseDate?.slice(0, 4), g.developer ?? g.publisher, g.genre].filter(Boolean).join(" · ");
 }
 
-/** Home's Continue panel's buttons, left to right: Continue (or Play), then Game details. */
-export type ResumeButton = "play" | "details";
-
-/** What a pad or key does while the Continue panel is open: move between its two buttons,
- *  press the one focused, or close it (Back). Anything else does nothing: the rows behind it
- *  stay where they are. */
-export function resumeNav(
-  at: ResumeButton,
-  action: NavAction,
-): { at: ResumeButton } | { press: ResumeButton } | "close" | null {
-  if (action === "left") return { at: "play" };
-  if (action === "right") return { at: "details" };
-  if (action === "accept") return { press: at };
-  if (action === "back") return "close";
+/** How far a pad or key scrolls a game's panel over Home, in pixels (up is negative): a step for
+ *  up and down, most of a screen for the shoulders (pageUp, pageDown); null for anything else.
+ *  The panel's list moved only with the mouse, so the description and the saves under the
+ *  buttons were out of a pad's reach. */
+export function panelScroll(action: NavAction, viewport: number): number | null {
+  const page = Math.round(viewport * 0.8);
+  if (action === "up") return -PANEL_STEP;
+  if (action === "down") return PANEL_STEP;
+  if (action === "pageUp") return -page;
+  if (action === "pageDown") return page;
   return null;
 }
+
+/** A pad's step through a game's panel, in pixels: a few lines of its description. */
+export const PANEL_STEP = 160;

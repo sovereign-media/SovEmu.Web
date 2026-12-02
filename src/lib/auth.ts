@@ -27,7 +27,7 @@ async function create(): Promise<UserManager> {
   const { bootstrapConfig } = await anonymous(WebClientQuery);
   const clientId = bootstrapConfig.webClientId;
   if (!clientId) throw new Error(`signing in is not available at ${location.host}`);
-  return new UserManager({
+  const manager = new UserManager({
     authority: location.origin,
     client_id: clientId,
     redirect_uri: `${location.origin}/auth/callback/`,
@@ -39,6 +39,13 @@ async function create(): Promise<UserManager> {
     loadUserInfo: false,
     monitorSession: false,
   });
+  // A token renewed in the background is the one to send as the page unloads: a game makes no
+  // API request while it plays, so `latest` would otherwise keep the one from its start: expired
+  // in a long game, which left the game running until its idle timeout (#365).
+  manager.events.addUserLoaded((user) => {
+    latest = user.access_token;
+  });
+  return manager;
 }
 
 /** The last access token seen, for requests that cannot wait (sent as the page unloads). */

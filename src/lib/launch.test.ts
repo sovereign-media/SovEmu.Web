@@ -7,6 +7,8 @@ import {
   ForwardOnly,
   loadingBackground,
   newStartId,
+  RECONNECT_REFILL_MS,
+  reconnectsUsed,
 } from "./launch";
 import type { Link } from "./protocol";
 
@@ -133,5 +135,17 @@ describe("the loading screen's background", () => {
       blurred: true,
     });
     expect(loadingBackground(null, null, null)).toBeNull();
+  });
+});
+
+describe("reconnectsUsed", () => {
+  it("keeps counting while connections fail or drop soon after connecting", () => {
+    expect(reconnectsUsed(2, null)).toBe(2);
+    expect(reconnectsUsed(2, RECONNECT_REFILL_MS - 1)).toBe(2);
+  });
+
+  it("gives the reconnects back once a connection has stayed up", () => {
+    expect(reconnectsUsed(3, RECONNECT_REFILL_MS)).toBe(0);
+    expect(reconnectsUsed(1, 60 * 60_000)).toBe(0);
   });
 });

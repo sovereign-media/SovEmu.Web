@@ -44,6 +44,7 @@ import {
   loadingBackground,
   newStartId,
   RECONNECT_ATTEMPTS,
+  reconnectsUsed,
   type StartStatus,
 } from "../../lib/launch";
 import { networkLabel } from "../../lib/link";
@@ -323,8 +324,11 @@ function Player() {
         // follows the check, then the wait for the first picture. An older worker sends none,
         // and its picture comes at once.
         let link: Link | null = null;
-        // Connections made for this start: a failed one is made again (`RECONNECT_ATTEMPTS`).
+        // Reconnects in a row: a failed connection is made again (`RECONNECT_ATTEMPTS`), and one
+        // that stayed up earns them back (`reconnectsUsed`).
         let attempt = 0;
+        // When the current connection connected, if it has.
+        let connectedAt: number | null = null;
         let pictured = false;
         const showWaiting = () => {
           const view =
@@ -366,6 +370,7 @@ function Player() {
         const reconnect = () => {
           window.clearTimeout(watchdog);
           if (stopped) return;
+          attempt = reconnectsUsed(attempt, connectedAt == null ? null : performance.now() - connectedAt);
           if (attempt >= RECONNECT_ATTEMPTS) {
             session?.close();
             window.clearInterval(waiting);
@@ -384,6 +389,7 @@ function Player() {
         const connect = () => {
           session?.close();
           link = null;
+          connectedAt = null;
           waitingFrom = performance.now();
           const current: Session = new Session(
             async (sdp) => api.answer(s.id, sdp, clientName(), await clientCapabilities()),
@@ -399,6 +405,7 @@ function Player() {
                 if (state === "connected") {
                   window.clearTimeout(watchdog);
                   everConnected = true;
+                  connectedAt ??= performance.now();
                   filter.start();
                   if (!pictured) showWaiting();
                 }

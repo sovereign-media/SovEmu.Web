@@ -807,10 +807,9 @@ export const StartFields = graphql(
   `
   fragment StartFields on StartStatus {
     phase
-    read
-    total
-    elapsedMs
-    phaseMs
+    fraction
+    label
+    detail
     error
     session {
       ...SessionFields

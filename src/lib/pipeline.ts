@@ -1,8 +1,7 @@
 // How the stream is made, in words: the server's side from its pipeline message, the browser's
 // decoder from getStats. The stats overlay shows these rows, the admin's sessions page the same
 // names; the Android app formats them identically.
-import { CLIENT_NOUN } from "./clientNoun";
-import type { Pipeline } from "./protocol";
+import type { Notice, Pipeline } from "./protocol";
 import type { StatItem } from "./stats";
 
 const CODECS: Record<string, string> = { h264: "H.264", vp8: "VP8", vp9: "VP9", opus: "Opus" };
@@ -39,28 +38,24 @@ export const fallbacksLabel = (fallbacks: { encoder: string; reason: string }[])
 /** A change in the stream's quality, as the player is told of it: one line, and the glyph before it. */
 export interface QualityNotice {
   line: string;
-  /** `wifi-alert` and `wifi-up` (Sovereign's own), or `gauge` for a device that fell behind. */
+  /** `wifi-alert` and `wifi-up` (Sovereign's own), or `gauge` for the device's own quality. */
   icon: "wifi-alert" | "wifi-up" | "gauge";
 }
 
+const NOTICE_ICONS: Record<string, QualityNotice["icon"]> = {
+  slow_connection: "wifi-alert",
+  connection_improved: "wifi-up",
+  device_behind: "gauge",
+  higher_quality: "gauge",
+};
+
 /**
- * The notice for a change in the stream's quality between two pipeline messages, worded and
- * marked as Sovereign's step-down and step-up notices: the bitrate the worker tells the player
- * of moved (it only does in steps worth telling). Null when it has not, or when either side
- * does not know it (the first message, an older server).
+ * The worker's notice of a change in the stream's quality (`notice`), as the chip shows it: its
+ * line as worded, and the glyph its `kind` picks (SovEmu's docs/GAMEPLAY.md, section 5). A kind
+ * from a newer worker gets the gauge.
  */
-export function qualityNotice(before: Pipeline | null, now: Pipeline): QualityNotice | null {
-  const [was, is] = [before?.video.kbps ?? 0, now.video.kbps];
-  if (!was || !is || was === is) return null;
-  if (is < was) {
-    return now.video.limitedBy === "client"
-      ? { line: `This ${CLIENT_NOUN} is falling behind. Playing at a lower quality.`, icon: "gauge" }
-      : { line: "Slow connection. Playing at a lower quality.", icon: "wifi-alert" };
-  }
-  // Back up from a fall that was the device's: the connection had nothing to do with it.
-  return before?.video.limitedBy === "client"
-    ? { line: "Playing at a higher quality.", icon: "gauge" }
-    : { line: "Connection improved. Playing at a higher quality.", icon: "wifi-up" };
+export function qualityNotice(notice: Notice): QualityNotice {
+  return { line: notice.line, icon: NOTICE_ICONS[notice.kind] ?? "gauge" };
 }
 
 /** The overlay's rows for the server's side of the stream. */

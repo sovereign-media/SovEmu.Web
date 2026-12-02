@@ -37,9 +37,7 @@ import {
   DISCONNECTED_GRACE_MS,
   describeConnecting,
   describeConnectionFailed,
-  describeFirstPicture,
-  describeLink,
-  describeStart,
+  describeLoading,
   ForwardOnly,
   followStart,
   loadingBackground,
@@ -47,12 +45,13 @@ import {
   RECONNECT_ATTEMPTS,
   reconnectsUsed,
   type StartStatus,
+  startView,
 } from "../../lib/launch";
 import { networkLabel } from "../../lib/link";
 import { type Menu, type MenuItem, MenuStack } from "../../lib/menu";
 import { listenNav } from "../../lib/nav";
 import type { QualityNotice } from "../../lib/pipeline";
-import type { ButtonName, Link } from "../../lib/protocol";
+import type { ButtonName, Loading } from "../../lib/protocol";
 import { rtcIceServers, Session } from "../../lib/session";
 import { StatsFeed, StatsSampler } from "../../lib/stats";
 import { ago } from "../../lib/time";
@@ -257,8 +256,9 @@ function Player() {
       // start on the bar.
       const startId = newStartId();
       const bar = new ForwardOnly();
+      // The server's bar, as it comes (a failed start's is at 0, with why in its detail).
       const showProgress = (p: StartStatus) => {
-        const view = describeStart(p);
+        const view = startView(p);
         setProgress({
           label: view.label,
           detail: view.detail,
@@ -305,7 +305,7 @@ function Player() {
       starting.catch((e) => {
         prepared?.close();
         prepared = null;
-        showProgress({ phase: "FAILED", elapsedMs: 0, phaseMs: 0, error: (e as Error).message });
+        showProgress({ phase: "FAILED", fraction: 0, label: "Could not start", detail: (e as Error).message });
         setProgress((p) => p && { ...p, percent: 0 });
       });
 
@@ -330,9 +330,9 @@ function Player() {
         // The splash stays until the game has drawn: a console's BIOS can boot for seconds, and
         // a save is only loaded once the game is up. The bar counts the wait meanwhile.
         let waitingFrom = performance.now();
-        // The worker checks the connection before it sends a picture (`link`, #243): the bar
-        // follows the check, then the wait for the first picture.
-        let link: Link | null = null;
+        // Once connected the worker sends the bar (`loading`: the check of the connection, then
+        // the boot until the first picture); until then the bar is this client's connecting.
+        let loading: Loading | null = null;
         // Reconnects in a row: a failed connection is made again (`RECONNECT_ATTEMPTS`), and one
         // that stayed up earns them back (`reconnectsUsed`).
         let attempt = 0;
@@ -340,12 +340,8 @@ function Player() {
         let connectedAt: number | null = null;
         let pictured = false;
         const showWaiting = () => {
-          const view =
-            link?.state === "probing"
-              ? describeLink(link)
-              : !link
-                ? describeConnecting(performance.now() - waitingFrom, attempt)
-                : describeFirstPicture(performance.now() - waitingFrom);
+          const waited = performance.now() - waitingFrom;
+          const view = loading ? describeLoading(loading, waited) : describeConnecting(waited, attempt);
           setProgress({
             label: view.label,
             detail: view.detail,
@@ -397,7 +393,7 @@ function Player() {
         };
         const connect = () => {
           session?.close();
-          link = null;
+          loading = null;
           connectedAt = null;
           waitingFrom = performance.now();
           // The first connection was made ready while the game loaded; a reconnect is a new
@@ -424,8 +420,11 @@ function Player() {
             },
             onLink: (l) => {
               if (session !== current) return;
-              link = l;
               setNetwork(networkLabel(l.path));
+            },
+            onLoading: (l) => {
+              if (session !== current) return;
+              loading = l;
               if (!pictured) showWaiting();
             },
             onQuality: (notice) => {

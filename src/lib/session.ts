@@ -23,6 +23,7 @@ import {
   encodeStats,
   INPUT_CHANNEL,
   type Link,
+  type Loading,
   type Pipeline,
 } from "./protocol";
 import { startTicker } from "./ticker";
@@ -158,10 +159,12 @@ export type SessionState = RTCPeerConnectionState | "idle";
 export interface SessionEvents {
   /** The connection's state; `connected` only once both channels are open too. */
   onState?: (state: SessionState) => void;
-  /** The worker changed the stream's quality: the notice to show (`qualityNotice`). */
+  /** The worker told of a change in the stream's quality (`notice`): what to show (`qualityNotice`). */
   onQuality?: (notice: QualityNotice) => void;
   /** How the check of the connection before the stream starts goes (`link`, #243). */
   onLink?: (link: Link) => void;
+  /** The loading bar, from the connection check to the first picture (`loading`). */
+  onLoading?: (loading: Loading) => void;
 }
 
 export interface SessionOptions {
@@ -381,9 +384,11 @@ export class Session {
       this.link = message.link;
       this.events.onLink?.(message.link);
     } else if (message?.type === "pipeline") {
-      const notice = qualityNotice(this.pipeline, message.pipeline);
       this.pipeline = message.pipeline;
-      if (notice) this.events.onQuality?.(notice);
+    } else if (message?.type === "loading") {
+      this.events.onLoading?.(message.loading);
+    } else if (message?.type === "notice") {
+      this.events.onQuality?.(qualityNotice(message.notice));
     }
   }
 }

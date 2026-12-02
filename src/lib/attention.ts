@@ -5,7 +5,7 @@
 import type { AttentionCount, AttentionItem, AttentionKind } from "./api";
 
 /** The library's problems: the kinds the Library page lists. */
-export type ProblemKind = Extract<AttentionKind, "DUPLICATE" | "MISSING_PARTS" | "UNRECOGNISED">;
+export type ProblemKind = AttentionKind;
 
 /** Each kind's tab label and what it means, in the order the tabs show. */
 export const KINDS: { value: ProblemKind; label: string; help: string }[] = [

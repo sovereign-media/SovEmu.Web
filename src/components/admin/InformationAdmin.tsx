@@ -335,7 +335,7 @@ function Problems({ info, actions, system, step, kind, choose }: ProblemsProps) 
     <AdminSection
       title="Failed fetches"
       icon={<CircleAlert />}
-      description="Lookups and downloads that failed, newest first. A failed download is tried again by the next downloads; after 3 tries it gives up until it is retried here."
+      description="Lookups and downloads that failed, newest first. A failed download is tried again by the next downloads; after 3 tries it gives up, and is tried once a day after that, so a small daily quota fills the collection in over time. Retry tries it now."
       actions={
         <Button variant="outline" disabled={list.length === 0} onClick={() => actions.retry(system, step, kind)}>
           <RotateCcw /> Retry {list.length === 1 ? "it" : "these"}

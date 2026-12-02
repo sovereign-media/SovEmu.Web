@@ -104,9 +104,9 @@ export function failureWhat(f: InformationFailure, sourceName: (id: string) => s
   return f.kind ? `${mediaHeading(f.kind).replace(/s$/, "")} download` : "Download";
 }
 
-/** How a failed download stands: "gave up after 3 tries", "1 try so far". */
+/** How a failed download stands: "gave up after 3 tries, tried once a day", "1 try so far". */
 export function failureTries(f: InformationFailure): string {
   if (f.step === "LOOKUP") return "asked again by the next lookup";
-  if (f.gaveUp) return `gave up after ${f.attempts} tries`;
+  if (f.gaveUp) return `gave up after ${f.attempts} tries, tried again once a day`;
   return `${f.attempts} ${f.attempts === 1 ? "try" : "tries"} so far, tried again by the next downloads`;
 }

@@ -104,7 +104,7 @@ describe("a failure", () => {
   it("says what failed and where it stands", () => {
     expect(failureWhat(download)).toBe("Video download");
     expect(failureWhat({ ...download, kind: "BOX_ART" })).toBe("Box art download");
-    expect(failureTries(download)).toBe("gave up after 3 tries");
+    expect(failureTries(download)).toBe("gave up after 3 tries, tried again once a day");
     expect(failureTries({ ...download, gaveUp: false, attempts: 1 })).toBe(
       "1 try so far, tried again by the next downloads",
     );

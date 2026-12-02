@@ -23,7 +23,7 @@ const ANALOG = 4;
 const STATE_HEADER = 11;
 /** Six i16 per port. */
 const ANALOG_PORT = 12;
-const STATE_ACK_LEN = 9;
+const STATE_ACK_LEN = 13;
 
 /** RetroPad button ids (libretro RETRO_DEVICE_ID_JOYPAD_*): bit n of a port's state. */
 export const Button = {
@@ -144,6 +144,11 @@ export interface StateAck {
   seq: number;
   /** The state's `clientTimeMs`, echoed. */
   clientTimeMs: number;
+  /**
+   * The emulated frame that took it. It counts emulated frames, which run ahead of the frames
+   * shown while fast-forwarding or running ahead; this client does not use it.
+   */
+  frame: number;
 }
 
 /** Decodes an ack, or returns null for anything else. */
@@ -151,7 +156,7 @@ export function decodeAck(data: ArrayBuffer): StateAck | null {
   if (data.byteLength < STATE_ACK_LEN) return null;
   const view = new DataView(data);
   if (view.getUint8(0) !== TYPE_STATE_ACK) return null;
-  return { seq: view.getUint32(1, true), clientTimeMs: view.getUint32(5, true) };
+  return { seq: view.getUint32(1, true), clientTimeMs: view.getUint32(5, true), frame: view.getUint32(9, true) };
 }
 
 // --- The control channel

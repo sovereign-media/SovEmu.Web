@@ -84,11 +84,6 @@ export const SessionFields = graphql(`
     connected
     discs
     disc
-    iceServers {
-      urls
-      username
-      credential
-    }
   }
 `);
 
@@ -819,6 +814,13 @@ export const StartFields = graphql(
     error
     session {
       ...SessionFields
+    }
+    # This game's, in beginSession's answer; in every poll too, for a start whose
+    # beginSession answer was lost.
+    iceServers {
+      urls
+      username
+      credential
     }
   }
 `,

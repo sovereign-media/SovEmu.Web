@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { safeReturn } from "./auth";
-import { ApiError, request, useSession } from "./graphql";
+import { ApiError, request, unanswered, useSession } from "./graphql";
 import { ViewerQuery } from "./queries";
 
 const ok = { data: { viewer: { setupRequired: false, user: null } } };
@@ -70,6 +70,31 @@ describe("API requests", () => {
     const s = session(null, null);
     await expect(request(ViewerQuery)).rejects.toBeInstanceOf(ApiError);
     expect(s.signIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("unanswered", () => {
+  it("tells a request the server never answered from an error it gave", async () => {
+    // A start polls again after no answer, but ends at an error the server gave (GAMEPLAY.md).
+    session("abc", null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    const offline = await request(ViewerQuery).catch((e: unknown) => e);
+    expect(unanswered(offline)).toBe(true);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html>502 Bad Gateway</html>", { status: 502 })),
+    );
+    const proxy = await request(ViewerQuery).catch((e: unknown) => e);
+    expect(proxy).toBeInstanceOf(ApiError);
+    expect(unanswered(proxy)).toBe(true);
+    server({ errors: [{ message: "no such start", extensions: { code: "NOT_FOUND" } }] });
+    const notFound = await request(ViewerQuery).catch((e: unknown) => e);
+    expect(unanswered(notFound)).toBe(false);
   });
 });
 

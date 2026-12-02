@@ -2,7 +2,8 @@
 // video and audio, the unordered, no-retransmit `input` channel (the controller state and its
 // acks) and the ordered, reliable `control` channel (pause, facts and stats out; the link check
 // and the pipeline in). Signalling is one exchange of the complete offer (non-trickle) for the
-// worker's answer: the `sessionOffer` mutation, passed in as `signal`.
+// worker's answer: the `sessionOffer` mutation, passed to `connect` as `signal`. The offer is
+// made and its candidates gathered (`prepare`) while the game still loads.
 
 import type { InputReading, InputState } from "./input";
 import { LatencyMeter } from "./latency";
@@ -187,6 +188,9 @@ export class Session {
   private facts: ClientFacts = {};
   private sentFacts = "";
   private lastState: SessionState | null = null;
+  /** The offer, made and gathered once (`prepare`). */
+  private offer: Promise<string> | null = null;
+  private closed = false;
   private raf = 0;
   private frameCallback = 0;
   private stopTicker: () => void = () => {};
@@ -195,11 +199,10 @@ export class Session {
   suspended = false;
 
   constructor(
-    /** Sends the offer (SDP) and returns the answer (SDP). */
-    private readonly signal: (offer: string) => Promise<string>,
     private readonly video: HTMLVideoElement,
     private readonly reader: InputState,
-    private readonly events: SessionEvents = {},
+    /** What the connection tells its owner: may be set once it is known, before `connect`. */
+    public events: SessionEvents = {},
     options: SessionOptions = {},
   ) {
     // One transport for everything (str0m answers bundled only): gathering, and any TURN
@@ -217,12 +220,20 @@ export class Session {
     this.input.binaryType = "arraybuffer";
     this.input.onmessage = (e) => this.onInput(e.data);
     this.input.onopen = () => this.reportState();
+    // A channel that closes while the peer connection stays up is a failed connection.
+    this.input.onclose = () => this.channelClosed();
     this.control = this.pc.createDataChannel(CONTROL_CHANNEL);
     this.control.onmessage = (e) => this.onControl(e.data);
     this.control.onopen = () => {
+      // A new connection starts unpaused: a menu already open pauses it again.
+      if (this.suspended) {
+        this.control.send(encodePause(true));
+        this.sentPause = true;
+      }
       this.sendFacts();
       this.reportState();
     };
+    this.control.onclose = () => this.channelClosed();
     this.state = new StateSender((packet) => this.input.send(packet));
 
     const stream = new MediaStream();
@@ -255,10 +266,19 @@ export class Session {
     this.pc.onconnectionstatechange = () => this.reportState();
   }
 
-  async connect(): Promise<void> {
-    await this.pc.setLocalDescription(await this.pc.createOffer());
-    await iceGathered(this.pc);
-    const answer = await this.signal(this.pc.localDescription?.sdp ?? "");
+  /** Makes the offer and gathers its candidates, once: the SDP to send. */
+  prepare(): Promise<string> {
+    this.offer ??= (async () => {
+      await this.pc.setLocalDescription(await this.pc.createOffer());
+      await iceGathered(this.pc);
+      return this.pc.localDescription?.sdp ?? "";
+    })();
+    return this.offer;
+  }
+
+  /** Sends the offer (`prepare`) through `signal`, which returns the worker's answer, and plays. */
+  async connect(signal: (offer: string) => Promise<string>): Promise<void> {
+    const answer = await signal(await this.prepare());
     await this.pc.setRemoteDescription({ type: "answer", sdp: answer });
     this.video.play().catch(() => {
       /* needs a user gesture; Connect is one */
@@ -269,6 +289,7 @@ export class Session {
   }
 
   close(): void {
+    this.closed = true;
     cancelAnimationFrame(this.raf);
     this.stopTicker();
     this.video.cancelVideoFrameCallback?.(this.frameCallback);
@@ -297,6 +318,12 @@ export class Session {
     if (message === this.sentFacts) return;
     this.control.send(message);
     this.sentFacts = message;
+  }
+
+  private channelClosed() {
+    if (this.closed || this.pc.connectionState === "closed") return;
+    this.lastState = "failed";
+    this.events.onState?.("failed");
   }
 
   /** Connected: the peer connection, and both channels open. */

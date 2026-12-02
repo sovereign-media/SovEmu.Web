@@ -24,37 +24,63 @@ export interface StartStatus {
 
 /** How often a start is asked how far it has got. */
 export const START_POLL_MS = 250;
-/** Polls in a row that may fail (a moment without the server) before the start is given up. */
-const START_POLL_FAILURES = 3;
+/** How long a start is polled without any answer before it is given up (the server forgets a start a minute after it ends). */
+export const START_NO_ANSWER_MS = 60_000;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** A start's status, with the session once ready. */
+export type StartAnswer = StartStatus & { session?: unknown };
+
+/** How {@link followStart} reaches the server, and what it tells its caller. */
+export interface FollowStart<T extends StartAnswer> {
+  /** `beginSession`: starts the game, answering with its first status. */
+  begin: () => Promise<T>;
+  /** `startProgress`: how far the start has got. */
+  progress: () => Promise<T>;
+  /** Every status on the way, for the loading bar (and the first for the ICE servers). */
+  onStatus: (status: T) => void;
+  /** Whether a request failed without the server answering it (`unanswered` in graphql.ts). */
+  unanswered: (e: unknown) => boolean;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
 /**
- * Follows a start to its end (SovEmu's docs/GAMEPLAY.md, "Starting a game"): `begin` starts it
- * and answers with its first status, then `progress` is asked every {@link START_POLL_MS} until
- * the start is `READY`, resolving with its session, or `FAILED`, rejecting with its error. Each
- * status goes to `onStatus` on the way, for the loading bar. A caller that no longer wants the
- * game lets this run on to the end and stops the session it resolves with.
+ * Follows a start to its end (SovEmu's docs/GAMEPLAY.md, "Starting a game"): `begin` starts it,
+ * then `progress` is asked every {@link START_POLL_MS} until the start is `READY`, resolving
+ * with its session, or over, rejecting. A request with no answer is asked again, for up to
+ * {@link START_NO_ANSWER_MS} without one; a `beginSession` whose answer was lost is followed
+ * the same way (and `NOT_FOUND` then means it never began). An error the server answered ends
+ * the start, as do `FAILED` and `READY` without a session (another start replaced the game). A
+ * caller that no longer wants the game lets this run on and stops the session it resolves with.
  */
-export async function followStart<S>(
-  begin: () => Promise<StartStatus & { session?: S | null }>,
-  progress: () => Promise<StartStatus & { session?: S | null }>,
-  onStatus: (status: StartStatus) => void,
-  sleep: (ms: number) => Promise<void> = wait,
-): Promise<S> {
-  let status = await begin();
-  let failures = 0;
-  for (;;) {
-    onStatus(status);
-    if (status.phase === "READY" && status.session) return status.session;
-    if (status.phase === "FAILED") throw new Error(status.error || "the game did not start");
-    await sleep(START_POLL_MS);
+export async function followStart<T extends StartAnswer>(f: FollowStart<T>): Promise<NonNullable<T["session"]>> {
+  const sleep = f.sleep ?? wait;
+  const now = f.now ?? (() => performance.now());
+  let answeredAt = now();
+  const ask = async (request: () => Promise<T>): Promise<T | null> => {
     try {
-      status = await progress();
-      failures = 0;
+      const status = await request();
+      answeredAt = now();
+      return status;
     } catch (e) {
-      if (++failures >= START_POLL_FAILURES) throw e;
+      if (!f.unanswered(e) || now() - answeredAt >= START_NO_ANSWER_MS) throw e;
+      return null;
     }
+  };
+  let status = await ask(f.begin);
+  for (;;) {
+    if (status) {
+      f.onStatus(status);
+      if (status.phase === "FAILED") throw new Error(status.error || "the game did not start");
+      if (status.phase === "READY") {
+        if (status.session) return status.session as NonNullable<T["session"]>;
+        throw new Error("another start replaced this game");
+      }
+    }
+    await sleep(START_POLL_MS);
+    status = await ask(f.progress);
   }
 }
 

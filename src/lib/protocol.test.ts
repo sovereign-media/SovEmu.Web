@@ -27,7 +27,7 @@ type Vectors = {
     };
     hex: string;
   }[];
-  state_ack: { name: string; message: { seq: number; client_time_ms: number }; hex: string }[];
+  state_ack: { name: string; message: { seq: number; client_time_ms: number; frame: number }; hex: string }[];
   control_in: { name: string; json: string }[];
   control_out: { name: string; json: string }[];
 };
@@ -102,13 +102,18 @@ describe("the controller state, 0x10", () => {
 
 describe("the ack, 0x90", () => {
   it.each(VECTORS.state_ack.map((c) => [c.name, c] as const))("decodes %s as SovEmu.Protocol encodes it", (_, c) => {
-    expect(decodeAck(bytes(c.hex).buffer)).toEqual({ seq: c.message.seq, clientTimeMs: c.message.client_time_ms });
+    expect(decodeAck(bytes(c.hex).buffer)).toEqual({
+      seq: c.message.seq,
+      clientTimeMs: c.message.client_time_ms,
+      frame: c.message.frame,
+    });
   });
 
   it("refuses anything else on the input channel", () => {
     // Revision 1's ack, `0x81`, is not this client's to read any more.
     expect(decodeAck(new Uint8Array([0x81, 1, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]).buffer)).toBeNull();
-    expect(decodeAck(new Uint8Array([0x90, 1, 2, 3, 4, 5, 6, 7]).buffer)).toBeNull();
+    // Cut short: the ack is 13 bytes, its emulated frame included.
+    expect(decodeAck(new Uint8Array([0x90, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).buffer)).toBeNull();
   });
 });
 

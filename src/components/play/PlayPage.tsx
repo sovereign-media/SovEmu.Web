@@ -30,6 +30,7 @@ import { invalidate, q, queryClient } from "../../lib/data";
 import { type Decoration, parseAspect, shouldFrame, windowInsets } from "../../lib/decoration";
 import { FILTERS, type FilterMode, filterLabel, systemFilter, VideoFilter, withFilter } from "../../lib/filter";
 import { goBack } from "../../lib/go";
+import { unanswered } from "../../lib/graphql";
 import { InputState, touchControlsWanted } from "../../lib/input";
 import { LatencyHistory, type LatencyPoint, twoColumns } from "../../lib/latency";
 import {
@@ -181,6 +182,10 @@ function Player() {
     const stack = menus.current!;
     let info: SessionInfo | null = null;
     let session: Session | null = null;
+    /** The first connection, made ready while the game loads, until it is sent (`connect`). */
+    let prepared: Session | null = null;
+    /** This game's ICE servers, from the start's first answer: every connection to it uses them. */
+    let iceServers: RTCIceServer[] | null = null;
     let statsOn = statsWanted();
     let qualityTimer = 0;
     let everConnected = false;
@@ -274,14 +279,25 @@ function Player() {
       let startedFrom =
         slot !== null && hasSlot(slot) ? slot : chosen === "continue" && hasSlot(AUTO_SLOT) ? AUTO_SLOT : null;
       // The start answers at once and is followed to the end even if the player leaves
-      // meanwhile, so that its session can be stopped.
-      const starting = followStart(
-        () => api.beginSession(gameId, startId, startedFrom),
-        () => api.startProgress(startId),
-        (p) => {
-          if (!stopped) showProgress(p);
+      // meanwhile, so that its session can be stopped. Its first answer carries this game's ICE
+      // servers: the connection is made ready (the offer, its candidates gathered) while the
+      // game loads, and sent once it is ready.
+      const starting = followStart({
+        begin: () => api.beginSession(gameId, startId, startedFrom),
+        progress: () => api.startProgress(startId),
+        onStatus: (p) => {
+          if (stopped) return;
+          showProgress(p);
+          if (!iceServers) {
+            iceServers = rtcIceServers(p.iceServers);
+            prepared = new Session(video.current!, input, {}, { iceServers });
+            prepared.prepare().catch(() => {
+              /* `connect` meets the same failure, and reconnects */
+            });
+          }
         },
-      ).then((s) => {
+        unanswered,
+      }).then((s) => {
         // The bar stays for the last stretch: the game's first picture (`begin`).
         info = s;
         // The player left while the game was loading: it is not wanted any more.
@@ -291,6 +307,8 @@ function Player() {
         return s;
       });
       starting.catch((e) => {
+        prepared?.close();
+        prepared = null;
         showProgress({ phase: "FAILED", elapsedMs: 0, phaseMs: 0, error: (e as Error).message });
         setProgress((p) => p && { ...p, percent: 0 });
       });
@@ -386,50 +404,49 @@ function Player() {
           link = null;
           connectedAt = null;
           waitingFrom = performance.now();
-          const current: Session = new Session(
-            async (sdp) => api.answer(s.id, sdp, clientName(), await clientCapabilities()),
-            v,
-            input,
-            {
-              onState: (state) => {
-                if (session !== current) return; // a connection already replaced
-                if (state === "failed" || state === "disconnected") {
-                  const lost = everConnected ? "CONNECTION_LOST" : "CONNECTION_FAILED";
-                  reportClientEvent(lost, `WebRTC ${state}`, s.id);
-                }
-                if (state === "connected") {
-                  window.clearTimeout(watchdog);
-                  everConnected = true;
-                  connectedAt ??= performance.now();
-                  filter.start();
-                  if (!pictured) showWaiting();
-                }
-                // Disconnected often recovers by itself; failed never does.
-                if (state === "disconnected") arm(DISCONNECTED_GRACE_MS);
-                if (state === "failed") reconnect();
-              },
-              onLink: (l) => {
-                if (session !== current) return;
-                link = l;
-                setNetwork(networkLabel(l.path));
+          // The first connection was made ready while the game loaded; a reconnect is a new
+          // one with the same ICE servers.
+          const current: Session = prepared ?? new Session(v, input, {}, { iceServers: iceServers ?? [] });
+          prepared = null;
+          current.events = {
+            onState: (state) => {
+              if (session !== current) return; // a connection already replaced
+              if (state === "failed" || state === "disconnected") {
+                const lost = everConnected ? "CONNECTION_LOST" : "CONNECTION_FAILED";
+                reportClientEvent(lost, `WebRTC ${state}`, s.id);
+              }
+              if (state === "connected") {
+                window.clearTimeout(watchdog);
+                everConnected = true;
+                connectedAt ??= performance.now();
+                filter.start();
                 if (!pictured) showWaiting();
-              },
-              onQuality: (notice) => {
-                setQuality(notice);
-                window.clearTimeout(qualityTimer);
-                qualityTimer = window.setTimeout(() => setQuality(null), QUALITY_NOTICE_MS);
-              },
+              }
+              // Disconnected often recovers by itself; failed never does.
+              if (state === "disconnected") arm(DISCONNECTED_GRACE_MS);
+              if (state === "failed") reconnect();
             },
-            // This game's, for every connection to it: the relay's credentials are the player's own.
-            { iceServers: rtcIceServers(s.iceServers) },
-          );
+            onLink: (l) => {
+              if (session !== current) return;
+              link = l;
+              setNetwork(networkLabel(l.path));
+              if (!pictured) showWaiting();
+            },
+            onQuality: (notice) => {
+              setQuality(notice);
+              window.clearTimeout(qualityTimer);
+              qualityTimer = window.setTimeout(() => setQuality(null), QUALITY_NOTICE_MS);
+            },
+          };
           session = current;
           arm(CONNECT_TIMEOUT_MS);
-          current.connect().catch((e) => {
-            if (session !== current) return;
-            reportClientEvent("CONNECTION_FAILED", `offer: ${(e as Error).message}`, s.id);
-            reconnect();
-          });
+          current
+            .connect(async (sdp) => api.answer(s.id, sdp, clientName(), await clientCapabilities()))
+            .catch((e) => {
+              if (session !== current) return;
+              reportClientEvent("CONNECTION_FAILED", `offer: ${(e as Error).message}`, s.id);
+              reconnect();
+            });
         };
         setPlaying(true);
         connect();
@@ -741,6 +758,7 @@ function Player() {
       clearTimeout(qualityTimer);
       cleanup();
       session?.close();
+      prepared?.close();
       filter.stop();
       watching.abort();
       input.dispose();

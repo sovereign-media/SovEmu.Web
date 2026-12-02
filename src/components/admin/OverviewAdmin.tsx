@@ -81,7 +81,12 @@ function Cards() {
       >
         {scan.failed ? "See the Jobs page for why." : scan.text}
       </Card>
-      <Card href="/admin/" icon={Info} title="Game information" value={lookup.running ? "Looking up" : "Idle"}>
+      <Card
+        href="/admin/information/"
+        icon={Info}
+        title="Game information"
+        value={lookup.running ? "Looking up" : "Idle"}
+      >
         {lookup.total ? `The last lookup found ${lookup.found} of ${lookup.total} games.` : "No lookup has run yet."}
       </Card>
       <Card

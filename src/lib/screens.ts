@@ -29,7 +29,7 @@ export const SCREEN_PATHS = [
   "/admin/bios/",
   "/admin/decorations/",
   "/admin/collections/",
-  "/admin/attention/",
+  "/admin/information/",
   "/admin/patches/",
   "/admin/cores/",
   "/admin/configuration/",

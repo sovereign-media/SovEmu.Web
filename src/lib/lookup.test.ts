@@ -19,17 +19,28 @@ const ss = {
   found: 2,
   notFound: 1,
   errors: 0,
-  quota: { requestsToday: 1500, maxRequestsPerDay: 20000, missesToday: 40, maxMissesPerDay: 2000 },
+  quota: {
+    requestsToday: 1500,
+    maxRequestsPerDay: 20000,
+    details: [
+      { key: "misses_today", label: "Not found today", value: "40" },
+      { key: "max_misses_per_day", label: "Not found a day, at most", value: "2000" },
+    ],
+  },
   threads: 2,
+  state: "READY" as const,
+  pausedUntil: null,
+  stateReason: null,
   account: {
     user: "someone",
-    level: 1,
-    contribution: 2,
     maxThreads: 2,
     maxRequestsPerMinute: 120,
     maxRequestsPerDay: 20000,
-    maxMissesPerDay: 2000,
-    maxDownloadKbps: 128,
+    details: [
+      { key: "level", label: "Level", value: "1" },
+      { key: "contribution", label: "Contribution", value: "2" },
+      { key: "max_download_kbps", label: "Download speed, KB/s", value: "128" },
+    ],
   },
 };
 
@@ -42,7 +53,7 @@ const status = (over: Partial<MetadataStatus>): MetadataStatus => ({
   failed: 5,
   sources: ["fbneo", "screenscraper"],
   notes: [],
-  artwork: { running: false, total: 0, done: 0, downloaded: 0, failed: 0, kinds: [], failures: [] },
+  artwork: { running: false, total: 0, done: 0, downloaded: 0, failed: 0, waiting: 0, kinds: [], failures: [] },
   working: [{ gameId: 1, title: "Castlevania", system: "nes", provider: "screenscraper", step: "ASKING" }],
   startedAt: 1_700_000_000,
   finishedAt: null,
@@ -88,7 +99,11 @@ describe("a game-information lookup", () => {
       "someone · level 1 · contribution 2 · 2 requests at once · 120 a minute · 20,000 a day · downloads up to 128 KB/s",
     );
     expect(accountText({ ...ss, threads: 1 })).toContain("1 of 2 requests at once");
-    const guest = { ...ss, threads: 1, account: { ...ss.account, user: null, contribution: 0, maxThreads: null } };
+    const guest = {
+      ...ss,
+      threads: 1,
+      account: { ...ss.account, user: null, maxThreads: null, details: [ss.account.details[0]] },
+    };
     expect(accountText(guest)).toMatch(/^level 1 · 1 request at once/);
     expect(accountText({ ...ss, account: null })).toBe("");
   });
@@ -98,7 +113,7 @@ describe("a game-information lookup", () => {
     expect(quotaPercent(ss)).toBe(7.5);
     const unknown = {
       ...ss,
-      quota: { requestsToday: 3, maxRequestsPerDay: null, missesToday: 0, maxMissesPerDay: null },
+      quota: { requestsToday: 3, maxRequestsPerDay: null, details: [] },
     };
     expect(quotaText(unknown)).toBe("3 requests today");
     expect(quotaPercent(unknown)).toBeNull();
@@ -123,7 +138,7 @@ describe("artwork downloads", () => {
     { kind: "MARQUEE" as const, total: 0, downloaded: 0, failed: 0 },
     { kind: "VIDEO" as const, total: 412, downloaded: 0, failed: 412 },
   ];
-  const art = { running: false, total: 812, done: 812, downloaded: 400, failed: 412, kinds, failures: [] };
+  const art = { running: false, total: 812, done: 812, downloaded: 400, failed: 412, waiting: 0, kinds, failures: [] };
 
   it("says each kind it queued, and what failed", () => {
     expect(artworkText(art)).toEqual({
@@ -132,6 +147,10 @@ describe("artwork downloads", () => {
     });
     expect(artworkText({ ...art, running: true, done: 10 }).summary).toBe(
       "Downloading artwork and videos in the background: 10 of 812…",
+    );
+    // A paused source's files wait rather than fail.
+    expect(artworkText({ ...art, waiting: 30 }).summary).toBe(
+      "Artwork and videos: 400 downloaded, 412 failed, 30 waiting for a paused source.",
     );
   });
 

@@ -72,7 +72,7 @@ const RenderingAdmin = lazy(() => import("./components/admin/RenderingAdmin"));
 const BiosAdmin = lazy(() => import("./components/admin/BiosAdmin"));
 const DecorationsAdmin = lazy(() => import("./components/admin/DecorationsAdmin"));
 const CollectionsAdmin = lazy(() => import("./components/admin/CollectionsAdmin"));
-const AttentionAdmin = lazy(() => import("./components/admin/AttentionAdmin"));
+const InformationAdmin = lazy(() => import("./components/admin/InformationAdmin"));
 const PatchesAdmin = lazy(() => import("./components/admin/PatchesAdmin"));
 const CoresAdmin = lazy(() => import("./components/admin/CoresAdmin"));
 const ConfigurationAdmin = lazy(() => import("./components/admin/ConfigurationAdmin"));
@@ -99,7 +99,7 @@ const SCREENS: Record<ScreenPath, [title: string, Screen: ComponentType, own: st
   "/bios/": ["BIOS files", BiosPage, []],
   "/account/": ["Account", AccountPage, ["tab"]],
   "/admin/overview/": ["Overview", OverviewAdmin, []],
-  "/admin/": ["Library", LibraryAdmin, []],
+  "/admin/": ["Library", LibraryAdmin, ["kind", "system"]],
   "/admin/users/": ["Users", UsersAdmin, []],
   "/admin/settings/": ["Settings", SettingsAdmin, ["id"]],
   "/admin/controllers/": ["Controllers", ControllersAdmin, []],
@@ -115,7 +115,7 @@ const SCREENS: Record<ScreenPath, [title: string, Screen: ComponentType, own: st
   "/admin/bios/": ["BIOS", BiosAdmin, []],
   "/admin/decorations/": ["Decorations", DecorationsAdmin, []],
   "/admin/collections/": ["Shared collections", CollectionsAdmin, []],
-  "/admin/attention/": ["Needs attention", AttentionAdmin, ["kind", "system"]],
+  "/admin/information/": ["Game information", InformationAdmin, ["system", "step", "kind"]],
   "/admin/patches/": ["Patches", PatchesAdmin, []],
   "/admin/cores/": ["Cores", CoresAdmin, []],
   "/admin/configuration/": ["Configuration", ConfigurationAdmin, []],

@@ -41,18 +41,21 @@ import {
   DeleteCollectionMutation,
   DeleteSharedCollectionMutation,
   DisplayFiltersQuery,
+  DownloadMediaMutation,
   EmulatorSettingsQuery as EmulatorSettingsDocument,
   EndSignInMutation,
-  FetchMetadataMutation,
   type GameFields,
+  GameInformationQuery,
   GameQuery,
   GamesNeedingAttentionQuery,
   GpuQuery,
   HomeQuery as HomeDocument,
+  InformationFailuresQuery,
   JobsQuery,
   LoadStateMutation,
   LogsQuery,
-  LookUpGameMutation,
+  LookUpInformationMutation,
+  LookUpMediaMutation,
   MenuMusicQuery,
   NetworkQuery,
   OverviewQuery,
@@ -65,7 +68,7 @@ import {
   ResetControllerMappingMutation,
   ResetSessionMutation,
   ResourceHistoryQuery,
-  RetryArtworkDownloadsMutation,
+  RetryFailuresMutation,
   RunJobMutation,
   SaveControllerDefaultMutation,
   SaveControllerMappingMutation,
@@ -214,7 +217,16 @@ export type ControllerMappingList = Awaited<ReturnType<typeof api.controllerMapp
 export type ControllerDefaults = ControllerDefaultsQuery["controllerDefaults"];
 export type ControllerMappingInfo = ControllerDefaults["mappings"][number];
 export type MetadataStatus = AdminStatusQuery["metadataStatus"];
-export type MetadataField = Enum<"MetadataField">;
+/** The sources and every system's game information, for the Game information page. */
+export type GameInformation = ResultOf<typeof GameInformationQuery>["gameInformation"];
+export type InformationSource = GameInformation["sources"][number];
+export type SystemInformation = GameInformation["systems"][number];
+export type InformationFailure = ResultOf<typeof InformationFailuresQuery>["informationFailures"][number];
+/** A kind of media: box art, a screenshot, the logo, the video. */
+export type MediaKind = Enum<"ArtworkKind">;
+export type FailureStep = Enum<"FailureStep">;
+export type LookupScope = Enum<"LookupScope">;
+export type DownloadScope = Enum<"DownloadScope">;
 export type JobState = JobsQueryResult["jobs"][number];
 export type JobName = JobState["name"];
 export type ServerResources = ServerResourcesResult["serverResources"];
@@ -334,10 +346,27 @@ export const api = {
     (await request(GamesNeedingAttentionQuery, { kind, system })).gamesNeedingAttention,
   /** Admin: how many games (or files) of each kind need attention, per system. */
   attentionCounts: async () => (await request(AttentionCountsQuery)).attentionCounts,
-  /** Admin: looks one game up again, in the background. */
-  lookUpGame: async (gameId: number) => (await request(LookUpGameMutation, { gameId })).lookUpGame,
-  retryArtworkDownloads: async (system: string | null) =>
-    (await request(RetryArtworkDownloadsMutation, { system })).retryArtworkDownloads,
+  /** Admin: the sources (who each signs in as, whether it is asked now) and each system's counts. */
+  gameInformation: async () => (await request(GameInformationQuery)).gameInformation,
+  /** Admin: failed lookups and downloads, newest first. */
+  informationFailures: async (system: string | null, step: FailureStep | null, kind: MediaKind | null) =>
+    (await request(InformationFailuresQuery, { system, step, kind })).informationFailures,
+  /** Admin: looks up game information in the background, one system's or all. */
+  lookUpInformation: async (system: string | null, scope: LookupScope) =>
+    (await request(LookUpInformationMutation, { system, scope })).lookUpInformation,
+  /** Admin: looks up where media of `kinds` are (empty: every kind), keeping the information. */
+  lookUpMedia: async (system: string | null, kinds: MediaKind[], scope: LookupScope) =>
+    (await request(LookUpMediaMutation, { system, kinds, scope })).lookUpMedia,
+  /** Admin: downloads media from the links found (no lookup); how many are queued. */
+  downloadMedia: async (system: string | null, kinds: MediaKind[], scope: DownloadScope) =>
+    (await request(DownloadMediaMutation, { system, kinds, scope })).downloadMedia,
+  /** Admin: tries failed lookups and downloads again; how many. */
+  retryFailures: async (
+    system: string | null,
+    step: FailureStep | null,
+    kind: MediaKind | null,
+    gameIds: number[] = [],
+  ) => (await request(RetryFailuresMutation, { system, step, kind, gameIds })).retryFailures,
   /** Admin: the open-source packages the server and the web client ship, by licence. */
   thirdPartyNotices: async () => (await request(ThirdPartyNoticesQuery)).thirdPartyNotices,
   /** Admin: the backups kept, newest first, and how they are made. */
@@ -374,9 +403,6 @@ export const api = {
   /** Admin: the host, and the container's latest CPU and memory use. */
   serverResources: async () => (await request(ServerResourcesQuery)).serverResources,
   resourceHistory: async (range: ResourceRange) => (await request(ResourceHistoryQuery, { range })).resourceHistory,
-  /** Admin: looks up game information; `fields` refreshes only those (the rest are kept). */
-  fetchMetadata: async (system?: string, force = false, fields: MetadataField[] = []) =>
-    (await request(FetchMetadataMutation, { system: system ?? null, force, fields })).fetchMetadata,
   /** `startId` lets `startProgress` follow the start while this waits for it. */
   /** Starts a game; `slot` continues from that save, loaded as the game starts. */
   startSession: async (gameId: number, startId?: string, slot?: number | null) =>

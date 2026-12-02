@@ -8,7 +8,9 @@ import {
   type AttentionKind,
   api,
   type ClientEventKind,
+  type FailureStep,
   type LogFilter,
+  type MediaKind,
   type ResourceRange,
   type StatsRange,
 } from "./api";
@@ -66,6 +68,12 @@ export const q = {
   // Built into the server and its web client: the same until the next release.
   thirdPartyNotices: () =>
     queryOptions({ queryKey: ["admin", "notices"], queryFn: api.thirdPartyNotices, staleTime: Infinity }),
+  gameInformation: () => queryOptions({ queryKey: ["admin", "information"], queryFn: api.gameInformation }),
+  informationFailures: (system: string | null, step: FailureStep | null, kind: MediaKind | null) =>
+    queryOptions({
+      queryKey: ["admin", "information", "failures", system, step, kind],
+      queryFn: () => api.informationFailures(system, step, kind),
+    }),
   attentionCounts: () => queryOptions({ queryKey: ["admin", "attention"], queryFn: api.attentionCounts }),
   gamesNeedingAttention: (kind: AttentionKind, system: string | null) =>
     queryOptions({

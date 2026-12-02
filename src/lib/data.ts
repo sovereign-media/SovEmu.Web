@@ -115,7 +115,9 @@ export const q = {
     queryOptions({ queryKey: ["admin", "controllerDefaults"], queryFn: api.controllerDefaults }),
   controllerLayouts: () =>
     queryOptions({ queryKey: ["controllerLayouts"], queryFn: api.controllerLayouts, staleTime: Infinity }),
-  iceServers: () => queryOptions({ queryKey: ["iceServers"], queryFn: api.iceServers, staleTime: Infinity }),
+  // Asked again for every game: the relay's credentials last a day, and a tab can stay open
+  // longer (#365).
+  iceServers: () => queryOptions({ queryKey: ["iceServers"], queryFn: api.iceServers }),
   displayFilters: () => queryOptions({ queryKey: ["displayFilters"], queryFn: api.displayFilters }),
   controllerMappings: (system: string | null) =>
     queryOptions({ queryKey: ["controllerMappings", system], queryFn: () => api.controllerMappings(system) }),

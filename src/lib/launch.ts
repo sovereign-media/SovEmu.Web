@@ -94,11 +94,25 @@ export function creep(from: number, to: number, waitedMs: number, creepMs: numbe
  * Reconnecting (#302): a connection that fails, or stays disconnected past
  * {@link DISCONNECTED_GRACE_MS}, or never connects within {@link CONNECT_TIMEOUT_MS}, is offered
  * again to the same session, which takes the new client in place of the old. After
- * {@link RECONNECT_ATTEMPTS} the start has failed: {@link describeConnectionFailed}.
+ * {@link RECONNECT_ATTEMPTS} in a row the start has failed: {@link describeConnectionFailed}.
  */
 export const RECONNECT_ATTEMPTS = 3;
 export const DISCONNECTED_GRACE_MS = 5000;
 export const CONNECT_TIMEOUT_MS = 15_000;
+
+/**
+ * A connection that stayed up this long earns its reconnects back (#365): the attempts are for
+ * a connection that cannot be made, not a count of every Wi-Fi drop in an evening's play.
+ */
+export const RECONNECT_REFILL_MS = 30_000;
+
+/**
+ * The reconnects used so far, as the next is made: none once the connection that dropped had
+ * been up for {@link RECONNECT_REFILL_MS}. `connectedForMs` is null when it never connected.
+ */
+export function reconnectsUsed(used: number, connectedForMs: number | null): number {
+  return connectedForMs != null && connectedForMs >= RECONNECT_REFILL_MS ? 0 : used;
+}
 
 /** The loading screen once reconnecting has given up. */
 export function describeConnectionFailed(): LaunchView {

@@ -161,7 +161,10 @@ jobs:
           tar -czf "$name" -C dist .
           echo "path=$name" >> "$GITHUB_OUTPUT"
 
-      # Notes are generated from the merged pull requests, filtered by .github/release.yml.
+      # Notes are generated from the merged pull requests, filtered by .github/release.yml, and
+      # start at the previous *release* (vX.Y.Z) in the tag's history: without that, GitHub
+      # compares a release with its own rc, on the same commit, and the notes come out empty; an
+      # rc's cover everything since the last release. No earlier release: the whole history.
       # --verify-tag refuses to create a release (and an implicit new tag) if the tag is not on
       # the remote. An rc is a prerelease, so it never shows as "Latest". Running again against an
       # existing release fails on purpose: delete the release first to cut it again.
@@ -172,8 +175,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG_KIND: ${{ steps.tag.outputs.kind }}
         run: |
+          start=$(git tag --merged "$GITHUB_REF_NAME" --list 'v*' --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$GITHUB_REF_NAME" | head -1 || true)
           args=(--title "$GITHUB_REF_NAME" --verify-tag --generate-notes)
-          if [ "$TAG_KIND" = rc ]; then args+=(--prerelease); fi
+          if [ -n "$start" ]; then args+=(--notes-start-tag "$start"); fi
+          if [ "$TAG_KIND" = rc ]; then args+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" "${args[@]}" "${{ steps.asset.outputs.path }}"
 
       # Deleted and created again rather than `gh release upload --clobber`: the `bleeding` tag

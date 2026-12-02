@@ -2,7 +2,9 @@
 // worker's stats need them). Only the receivers are asked, not the whole peer connection: the
 // video receiver's report holds its inbound-rtp and what that references (codec, transport, the
 // selected candidate pair and its two candidates), all the video numbers, the round trip and the
-// path need. Sound changes slowly and only shows in the overlay and the packets lost, so the
+// path need, once video flows: before the receiver's first packet its report has no inbound-rtp,
+// so none of what it references either, and the worker's check of the connection (#243) needs the
+// round trip and the path before any video. Until then the whole connection is asked. Sound changes slowly and only shows in the overlay and the packets lost, so the
 // audio receiver is asked every fifth second, its last numbers kept in between.
 
 import { selectedPair } from "./connectionTest";
@@ -32,7 +34,7 @@ type Inbound = RTCInboundRtpStreamStats & Record<string, number>;
 /** What the sampler reads: the session's receivers and what it measured itself. */
 export type StatsSource = Pick<
   Session,
-  "videoReceiver" | "audioReceiver" | "inputRtts" | "latency" | "pipeline" | "link"
+  "pc" | "videoReceiver" | "audioReceiver" | "inputRtts" | "latency" | "pipeline" | "link"
 >;
 
 /** The audio receiver is asked once every this many samples. */
@@ -42,11 +44,11 @@ export const AUDIO_EVERY = 5;
 type Audio = { ms: number; targetMs: number; lost: number };
 const NO_AUDIO: Audio = { ms: NaN, targetMs: NaN, lost: 0 };
 
-/** The inbound-rtp stream of a receiver's report, if it has one yet. */
-const inbound = (report: RTCStatsReport): Inbound | undefined => {
+/** The `kind` inbound-rtp stream of a report, if it has one yet. */
+const inbound = (report: RTCStatsReport, kind: "video" | "audio"): Inbound | undefined => {
   let found: Inbound | undefined;
   report.forEach((s) => {
-    if (s.type === "inbound-rtp") found = s;
+    if (s.type === "inbound-rtp" && s.kind === kind) found = s;
   });
   return found;
 };
@@ -65,11 +67,14 @@ export class StatsSampler {
   private ticks = 0;
   private lastAudio: Inbound | undefined;
   private audio: Audio = NO_AUDIO;
+  /** Video has arrived: from then on its receiver alone is asked. */
+  private videoFlows = false;
 
   async sample(session: StatsSource): Promise<StatsSample> {
-    const report = await session.videoReceiver.getStats();
+    const report = await (this.videoFlows ? session.videoReceiver : session.pc).getStats();
     if (this.ticks++ % AUDIO_EVERY === 0) await this.sampleAudio(session.audioReceiver);
-    const now = { t: performance.now(), video: inbound(report) };
+    const now = { t: performance.now(), video: inbound(report, "video") };
+    if (now.video) this.videoFlows = true;
     const chosen = selectedPair(report.values());
     const pair = chosen?.pair as RTCIceCandidatePairStats | undefined;
     const prev = this.last;
@@ -158,7 +163,7 @@ export class StatsSampler {
 
   /** Sound's wait in its jitter buffer, and the wait it aims for, per sample emitted since it was last asked. */
   private async sampleAudio(receiver: RTCRtpReceiver) {
-    const a = inbound(await receiver.getStats());
+    const a = inbound(await receiver.getStats(), "audio");
     const pa = this.lastAudio;
     this.lastAudio = a;
     if (!a) return;

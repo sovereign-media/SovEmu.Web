@@ -14,10 +14,21 @@ function receiver(reports: Stat[][]) {
   return { getStats } as unknown as RTCRtpReceiver & { getStats: typeof getStats };
 }
 
-/** A session whose video receiver answers with `video`'s reports and its audio one with `audio`'s. */
-function session(reports: Stat[][], inputRtts: number[] = [20, 30, 40], audio: Stat[][] = []): StatsSource {
+/**
+ * A session whose video receiver answers with `reports` and its audio one with `audio`'s. The
+ * whole connection (asked until video flows) is given its own reports in `pc`; without, it is
+ * the video receiver itself, so the reports follow one another whichever is asked.
+ */
+function session(
+  reports: Stat[][],
+  inputRtts: number[] = [20, 30, 40],
+  audio: Stat[][] = [],
+  pc?: Stat[][],
+): StatsSource {
+  const video = receiver(reports);
   return {
-    videoReceiver: receiver(reports),
+    pc: pc ? receiver(pc) : video,
+    videoReceiver: video,
     audioReceiver: receiver(audio),
     inputRtts,
     latency: { medianMs: 55 },
@@ -253,6 +264,37 @@ describe("StatsSampler", () => {
         "packets_lost",
       ].sort(),
     );
+  });
+});
+
+describe("before the first video", () => {
+  beforeEach(() => vi.spyOn(performance, "now").mockImplementation(() => 0));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("asks the whole connection, whose pair a receiver's report has none of yet", async () => {
+    // Before its first packet a receiver's report holds no inbound-rtp, so no transport, pair
+    // or candidates: the worker's check of the connection (#243) would get no round trip or path.
+    const pair: Stat[] = [
+      { id: "T", type: "transport", selectedCandidatePairId: "P" },
+      { id: "P", type: "candidate-pair", localCandidateId: "L", remoteCandidateId: "R", currentRoundTripTime: 0.03 },
+      { id: "L", type: "local-candidate", candidateType: "relay", relayProtocol: "udp" },
+      { id: "R", type: "remote-candidate", candidateType: "host" },
+      { id: "A", type: "inbound-rtp", kind: "audio", packetsLost: 0 },
+    ];
+    const receiverBefore: Stat[] = [{ id: "C", type: "codec", mimeType: "video/VP9" }];
+    const flowing: Stat[] = [video({ id: "V", transportId: "T" }), ...pair.slice(0, 4)];
+    const s = session([receiverBefore, flowing], undefined, [], [pair, [...pair, video({ id: "V" })]]);
+    const sampler = new StatsSampler();
+    const before = await sampler.sample(s);
+    expect(before.numbers).toEqual({ net_rtt_ms: 30, path: "relay-udp" });
+    expect(s.videoReceiver.getStats).not.toHaveBeenCalled();
+    // The audio stream in the connection's report is not mistaken for the video.
+    expect(before.items.some((i) => i.label === "Video")).toBe(false);
+    // Video arrives: the whole connection says so once, then its receiver alone is asked.
+    await sampler.sample(s);
+    await sampler.sample(s);
+    expect(s.pc.getStats).toHaveBeenCalledTimes(2);
+    expect(s.videoReceiver.getStats).toHaveBeenCalledTimes(1);
   });
 });
 

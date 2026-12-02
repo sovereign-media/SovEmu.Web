@@ -5,7 +5,6 @@ import {
   Activity,
   BarChart3,
   Bug,
-  CircleAlert,
   DatabaseBackup,
   FileDiff,
   Frame,
@@ -13,6 +12,7 @@ import {
   Gauge,
   HardDrive,
   History,
+  Info,
   LayoutDashboard,
   Library,
   LibraryBig,
@@ -73,7 +73,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         href: "/admin/",
         label: "Library",
-        title: "Scanning, the mirror or cache, and game information",
+        title: "Scanning, the mirror or cache, and duplicates, missing discs and files no system plays",
         icon: Library,
       },
       {
@@ -83,10 +83,10 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         icon: LibraryBig,
       },
       {
-        href: "/admin/attention/",
-        label: "Needs attention",
-        title: "Games without information or box art, duplicates, missing discs and files no system plays",
-        icon: CircleAlert,
+        href: "/admin/information/",
+        label: "Game information",
+        title: "Each system's information, artwork and videos: looking them up, downloading them, and what failed",
+        icon: Info,
       },
       {
         href: "/admin/patches/",

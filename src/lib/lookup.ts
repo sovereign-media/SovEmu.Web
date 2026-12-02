@@ -1,4 +1,4 @@
-// The Library page's words for a game-information lookup: what it is doing now, how long it has
+// The Game information page's words for a game-information lookup: what it is doing now, how long it has
 // left, what each source found and its quota. No React, so Vitest can check them.
 
 import type { MetadataStatus } from "./api";
@@ -53,14 +53,24 @@ function gameText(s: MetadataStatus, c: Working): string {
   return `${c.title} (${c.system}): ${doing}`;
 }
 
+type Detail = { key: string; value: string };
+
+/** A detail's value as a number, if the source gave it. */
+export function detailNumber(details: readonly Detail[] | undefined, key: string): number | null {
+  const value = details?.find((d) => d.key === key)?.value;
+  return value === undefined || Number.isNaN(Number(value)) ? null : Number(value);
+}
+
 /** A source's account: its level and the limits that come with it, and the pool SovEmu uses. */
 export function accountText(p: Provider): string {
   const a = p.account;
   if (!a) return "";
   const parts: string[] = [];
   if (a.user) parts.push(a.user);
-  if (a.level !== null) parts.push(`level ${a.level}`);
-  if (a.contribution) parts.push(`contribution ${a.contribution}`);
+  const level = detailNumber(a.details, "level");
+  const contribution = detailNumber(a.details, "contribution");
+  if (level !== null) parts.push(`level ${level}`);
+  if (contribution) parts.push(`contribution ${contribution}`);
   const threads = a.maxThreads ?? p.threads;
   parts.push(
     p.threads < threads
@@ -69,7 +79,8 @@ export function accountText(p: Provider): string {
   );
   if (a.maxRequestsPerMinute) parts.push(`${n(a.maxRequestsPerMinute)} a minute`);
   if (a.maxRequestsPerDay) parts.push(`${n(a.maxRequestsPerDay)} a day`);
-  if (a.maxDownloadKbps) parts.push(`downloads up to ${n(a.maxDownloadKbps)} KB/s`);
+  const kbps = detailNumber(a.details, "max_download_kbps");
+  if (kbps) parts.push(`downloads up to ${n(kbps)} KB/s`);
   return parts.join(" · ");
 }
 
@@ -78,7 +89,9 @@ export function quotaText(p: Provider): string {
   const q = p.quota;
   if (!q) return "";
   const of = (used: number, max: number | null) => (max ? `${n(used)} of ${n(max)}` : n(used));
-  const misses = q.missesToday || q.maxMissesPerDay ? ` · ${of(q.missesToday, q.maxMissesPerDay)} not found` : "";
+  const missed = detailNumber(q.details, "misses_today") ?? 0;
+  const maxMissed = detailNumber(q.details, "max_misses_per_day");
+  const misses = missed || maxMissed ? ` · ${of(missed, maxMissed)} not found` : "";
   return `${of(q.requestsToday, q.maxRequestsPerDay)} requests today${misses}`;
 }
 
@@ -122,7 +135,7 @@ export function artworkName(kind: Artwork["kinds"][number]["kind"], count = 2): 
 export function artworkText(art: Artwork): { summary: string; kinds: string[] } {
   const summary = art.running
     ? `Downloading artwork and videos in the background: ${art.done.toLocaleString()} of ${art.total.toLocaleString()}…`
-    : `Artwork and videos: ${art.downloaded.toLocaleString()} downloaded${art.failed ? `, ${art.failed.toLocaleString()} failed` : ""}.`;
+    : `Artwork and videos: ${art.downloaded.toLocaleString()} downloaded${art.failed ? `, ${art.failed.toLocaleString()} failed` : ""}${art.waiting ? `, ${art.waiting.toLocaleString()} waiting for a paused source` : ""}.`;
   const kinds = art.kinds
     .filter((k) => k.total > 0)
     .map((k) => {

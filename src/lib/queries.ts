@@ -134,6 +134,7 @@ export const MetadataFields = graphql(`
       done
       downloaded
       failed
+      waiting
       kinds {
         kind
         total
@@ -171,19 +172,26 @@ export const MetadataFields = graphql(`
       quota {
         requestsToday
         maxRequestsPerDay
-        missesToday
-        maxMissesPerDay
+        details {
+          key
+          label
+          value
+        }
       }
       threads
+      state
+      pausedUntil
+      stateReason
       account {
         user
-        level
-        contribution
         maxThreads
         maxRequestsPerMinute
         maxRequestsPerDay
-        maxMissesPerDay
-        maxDownloadKbps
+        details {
+          key
+          label
+          value
+        }
       }
     }
     recent {
@@ -1078,17 +1086,6 @@ export const ResourceHistoryQuery = graphql(`
   }
 `);
 
-export const FetchMetadataMutation = graphql(
-  `
-  mutation FetchMetadata($system: ID, $force: Boolean!, $fields: [MetadataField!]!) {
-    fetchMetadata(system: $system, force: $force, fields: $fields) {
-      ...MetadataFields
-    }
-  }
-`,
-  [MetadataFields],
-);
-
 export const EmulatorSettingsQuery = graphql(
   `
   query EmulatorSettings($system: ID!) {
@@ -1484,7 +1481,8 @@ export const LogsQuery = graphql(`
   }
 `);
 
-// Games needing attention: one kind's games (or files), and how many of each kind per system.
+// The library's problems (duplicates, missing discs, files no system plays): one kind's games
+// (or files), and how many of each kind per system.
 export const GamesNeedingAttentionQuery = graphql(`
   query GamesNeedingAttention($kind: AttentionKind!, $system: ID) {
     gamesNeedingAttention(kind: $kind, system: $system) {
@@ -1507,17 +1505,108 @@ export const AttentionCountsQuery = graphql(`
   }
 `);
 
-export const RetryArtworkDownloadsMutation = graphql(`
-  mutation RetryArtworkDownloads($system: ID) {
-    retryArtworkDownloads(system: $system)
+export const SystemInformationFields = graphql(`
+  fragment SystemInformationFields on SystemInformation {
+    system
+    name
+    games
+    found
+    notFound
+    neverLookedUp
+    waiting
+    lookupsFailed
+    errors
+    media {
+      kind
+      downloaded
+      queued
+      failing
+      gaveUp
+      none
+      notAsked
+    }
   }
 `);
 
-export const LookUpGameMutation = graphql(`
-  mutation LookUpGame($gameId: Int!) {
-    lookUpGame(gameId: $gameId) {
+// The Game information page: the sources and every system's counts, the failures, and its actions.
+export const GameInformationQuery = graphql(
+  `
+  query GameInformation {
+    gameInformation {
+      sources {
+        id
+        name
+        user
+        hasAccounts
+        state
+        pausedUntil
+        stateReason
+        threads
+        requestsPerMinute
+        requestsToday
+        maxRequestsPerDay
+        details {
+          key
+          label
+          value
+        }
+      }
+      notes
+      videos
+      all {
+        ...SystemInformationFields
+      }
+      systems {
+        ...SystemInformationFields
+      }
+    }
+  }
+`,
+  [SystemInformationFields],
+);
+
+export const InformationFailuresQuery = graphql(`
+  query InformationFailures($system: ID, $step: FailureStep, $kind: ArtworkKind) {
+    informationFailures(system: $system, step: $step, kind: $kind) {
+      gameId
+      system
+      title
+      step
+      kind
+      source
+      reason
+      attempts
+      gaveUp
+      at
+    }
+  }
+`);
+
+export const LookUpInformationMutation = graphql(`
+  mutation LookUpInformation($system: ID, $scope: LookupScope!) {
+    lookUpInformation(system: $system, scope: $scope) {
       running
     }
+  }
+`);
+
+export const LookUpMediaMutation = graphql(`
+  mutation LookUpMedia($system: ID, $kinds: [ArtworkKind!]!, $scope: LookupScope!) {
+    lookUpMedia(system: $system, kinds: $kinds, scope: $scope) {
+      running
+    }
+  }
+`);
+
+export const DownloadMediaMutation = graphql(`
+  mutation DownloadMedia($system: ID, $kinds: [ArtworkKind!]!, $scope: DownloadScope!) {
+    downloadMedia(system: $system, kinds: $kinds, scope: $scope)
+  }
+`);
+
+export const RetryFailuresMutation = graphql(`
+  mutation RetryFailures($system: ID, $step: FailureStep, $kind: ArtworkKind, $gameIds: [Int!]!) {
+    retryFailures(system: $system, step: $step, kind: $kind, gameIds: $gameIds)
   }
 `);
 

@@ -21,6 +21,7 @@ export function formatTook(seconds: number): string {
 /** When the job runs on its own. */
 export function scheduleText(job: JobState, now = Date.now()): string {
   if (job.intervalMinutes === null) {
+    if (job.name === "DOWNLOADS") return "After each lookup";
     return job.name === "METADATA" || job.name === "RECONCILE" ? "After each scan" : "Not scheduled";
   }
   const every = `Every ${formatSpan(job.intervalMinutes * 60)}`;

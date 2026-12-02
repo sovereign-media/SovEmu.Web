@@ -253,16 +253,11 @@ test("the Logs page shows the server's own lines, filters them, and pauses", asy
   await expect(page.getByRole("button", { name: "Follow" })).toBeVisible();
 });
 
-test("Needs attention lists games by kind and system, keeping both in the URL", async ({ page }) => {
-  await page.goto("/admin/attention/");
-  const games = page.getByRole("list", { name: "Games" });
-  // Nothing is looked up in a test run: every game lacks information, and can be looked up again
-  // (not clicked: that would ask an outside service).
-  await expect(games.getByRole("listitem").filter({ hasText: "Stand-in Quest" })).toContainText("Never looked up");
-  await expect(games.getByRole("button", { name: "Look it up again" }).first()).toBeVisible();
+test("the Library page lists the library's problems by kind and system, keeping both in the URL", async ({ page }) => {
+  await page.goto("/admin/");
+  const files = page.getByRole("list", { name: "Files" });
   await page.getByRole("radio", { name: /^Not games \(1\)/ }).click();
-  await expect(games).toContainText("stand-in notes.abc");
-  await expect(games.getByRole("button", { name: "Look it up again" })).toHaveCount(0);
+  await expect(files).toContainText("stand-in notes.abc");
   await page.getByRole("button", { name: /^Nintendo Entertainment System/ }).click();
   await expect(page).toHaveURL(/\?kind=UNRECOGNISED&system=nes$/);
   await page.reload();
@@ -270,7 +265,26 @@ test("Needs attention lists games by kind and system, keeping both in the URL", 
     "aria-pressed",
     "true",
   );
-  await expect(games).toContainText("stand-in notes.abc");
+  await expect(files).toContainText("stand-in notes.abc");
+});
+
+test("Game information shows the sources and each system's counts, with nothing failed", async ({ page }) => {
+  await page.goto("/admin/information/");
+  // The e2e server asks FinalBurn Neo alone (server.mjs), never ScreenScraper.
+  const sources = page.getByRole("region", { name: "Sources" });
+  await expect(sources).toContainText("FinalBurn Neo");
+  await expect(sources).toContainText("No account needed");
+  await expect(sources).not.toContainText("ScreenScraper");
+  const systems = page.getByRole("region", { name: "Systems" });
+  await expect(systems.getByRole("row", { name: /^All systems/ })).toBeVisible();
+  const nes = systems.getByRole("row", { name: /^Nintendo Entertainment System/ });
+  await expect(nes).toContainText("0 / ");
+  await nes.getByRole("button", { name: "Actions for Nintendo Entertainment System" }).click();
+  await expect(page.getByRole("menuitem", { name: "Missing information" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Failed fetches" })).toContainText("Nothing failed.");
+  await page.getByRole("radio", { name: "Downloads" }).click();
+  await expect(page).toHaveURL(/\?step=DOWNLOAD$/);
 });
 
 test("a shared collection is filled from a game's panel and reaches everyone's Home", async ({ page }) => {
@@ -357,18 +371,18 @@ test("the Jobs page runs a job and shows how it went", async ({ page }) => {
   await expect(upkeep).toContainText("expired sign-ins deleted");
 });
 
-test("the Library page looks games up and shows each one's result", async ({ page }) => {
-  await page.goto("/admin/");
-  const section = page.getByRole("region", { name: "Game information" });
-  // The e2e server asks FinalBurn Neo alone (server.mjs): never ScreenScraper, whose credentials
-  // a released image carries, so a test run looks nothing up there.
-  await expect(section.getByRole("row", { name: /FinalBurn Neo/ })).toBeVisible();
-  await expect(section.getByRole("row", { name: /ScreenScraper/ })).toHaveCount(0);
-  await section.getByRole("button", { name: "Fetch missing" }).click();
-  await expect(section).toContainText(/Last run: \d+ found, \d+ not found/);
-  await expect(section.getByRole("row", { name: /FinalBurn Neo/ })).toBeVisible();
-  await expect(section.getByRole("list", { name: "Games just looked up" })).toContainText("not found");
-  await page.screenshot({ path: "test-results/library-game-information.png", fullPage: true });
+test("Game information looks one system's games up and shows each one's result", async ({ page }) => {
+  await page.goto("/admin/information/");
+  // FinalBurn Neo alone (server.mjs): a test run never asks ScreenScraper.
+  const row = page
+    .getByRole("region", { name: "Systems" })
+    .getByRole("row", { name: /^Nintendo Entertainment System/ });
+  await row.getByRole("button", { name: "Actions for Nintendo Entertainment System" }).click();
+  await page.getByRole("menuitem", { name: "Missing information" }).click();
+  const now = page.getByRole("region", { name: "Now" });
+  await expect(now).toContainText(/Last run: \d+ found, \d+ not found/);
+  await expect(now.getByRole("list", { name: "Games just looked up" })).toContainText("not found");
+  await page.screenshot({ path: "test-results/game-information.png", fullPage: true });
 });
 
 test("the Resources page shows the server, its use and its history", async ({ page }) => {

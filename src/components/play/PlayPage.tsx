@@ -41,6 +41,7 @@ import {
   describeLink,
   describeStart,
   ForwardOnly,
+  followStart,
   loadingBackground,
   newStartId,
   RECONNECT_ATTEMPTS,
@@ -52,7 +53,7 @@ import { type Menu, type MenuItem, MenuStack } from "../../lib/menu";
 import { listenNav } from "../../lib/nav";
 import type { QualityNotice } from "../../lib/pipeline";
 import type { ButtonName, Link } from "../../lib/protocol";
-import { Session } from "../../lib/session";
+import { rtcIceServers, Session } from "../../lib/session";
 import { type StatItem, StatsSampler } from "../../lib/stats";
 import { ago } from "../../lib/time";
 import Shell from "../Shell";
@@ -182,7 +183,6 @@ function Player() {
     let session: Session | null = null;
     let statsOn = statsWanted();
     let qualityTimer = 0;
-    let polling = true;
     let everConnected = false;
     let lastFrames = 0;
     let stalledFor = 0;
@@ -232,12 +232,11 @@ function Player() {
     let cleanup = () => {};
 
     void (async () => {
-      const [game, systems, initialSlots, iceServers] = await Promise.all([
+      const [game, systems, initialSlots] = await Promise.all([
         // Through the cache: coming from the games screen, most of this is already known.
         queryClient.fetchQuery(q.game(gameId)),
         queryClient.fetchQuery(q.systems()),
         api.saves(gameId),
-        queryClient.fetchQuery(q.iceServers()),
       ]);
       if (stopped) return;
       // The mappings in force on this system (the controllers page edits them), and its filter.
@@ -266,14 +265,6 @@ function Player() {
           failed: p.phase === "FAILED",
         });
       };
-      void (async () => {
-        while (polling) {
-          const p = await api.startProgress(startId).catch(() => null);
-          if (!polling) break;
-          if (p) showProgress(p);
-          await new Promise((r) => setTimeout(r, 250));
-        }
-      })();
       // Chosen already on the game list (?start=continue, ?start=new, or a slot from the game
       // panel's saves, ?start=2): the question is skipped, and a save to continue from is loaded
       // by the start itself rather than by a request of its own once it is ready.
@@ -282,9 +273,15 @@ function Player() {
       const hasSlot = (n: number) => initialSlots.some((s) => s.slot === n);
       let startedFrom =
         slot !== null && hasSlot(slot) ? slot : chosen === "continue" && hasSlot(AUTO_SLOT) ? AUTO_SLOT : null;
-      const starting = api.startSession(gameId, startId, startedFrom).then((s) => {
-        polling = false;
-        showProgress({ phase: "READY", elapsedMs: 0, phaseMs: 0 });
+      // The start answers at once and is followed to the end even if the player leaves
+      // meanwhile, so that its session can be stopped.
+      const starting = followStart(
+        () => api.beginSession(gameId, startId, startedFrom),
+        () => api.startProgress(startId),
+        (p) => {
+          if (!stopped) showProgress(p);
+        },
+      ).then((s) => {
         // The bar stays for the last stretch: the game's first picture (`begin`).
         info = s;
         // The player left while the game was loading: it is not wanted any more.
@@ -294,7 +291,6 @@ function Player() {
         return s;
       });
       starting.catch((e) => {
-        polling = false;
         showProgress({ phase: "FAILED", elapsedMs: 0, phaseMs: 0, error: (e as Error).message });
         setProgress((p) => p && { ...p, percent: 0 });
       });
@@ -320,9 +316,8 @@ function Player() {
         // The splash stays until the game has drawn: a console's BIOS can boot for seconds, and
         // a save is only loaded once the game is up. The bar counts the wait meanwhile.
         let waitingFrom = performance.now();
-        // The worker checks the connection before it sends a picture (`0x83`, #243): the bar
-        // follows the check, then the wait for the first picture. An older worker sends none,
-        // and its picture comes at once.
+        // The worker checks the connection before it sends a picture (`link`, #243): the bar
+        // follows the check, then the wait for the first picture.
         let link: Link | null = null;
         // Reconnects in a row: a failed connection is made again (`RECONNECT_ATTEMPTS`), and one
         // that stayed up earns them back (`reconnectsUsed`).
@@ -425,7 +420,8 @@ function Player() {
                 qualityTimer = window.setTimeout(() => setQuality(null), QUALITY_NOTICE_MS);
               },
             },
-            { iceServers },
+            // This game's, for every connection to it: the relay's credentials are the player's own.
+            { iceServers: rtcIceServers(s.iceServers) },
           );
           session = current;
           arm(CONNECT_TIMEOUT_MS);
@@ -702,8 +698,9 @@ function Player() {
           }
           // Sampled whether or not the overlay is open: the worker adapts the video bitrate to
           // how this client keeps up, and logs its view beside its own health lines.
-          const { items, numbers, audioMs } = await sampler.sample(session);
-          session.sendStats({ ...numbers, client: clientName() });
+          const { items, numbers, facts, audioMs } = await sampler.sample(session);
+          session.sendStats(numbers);
+          session.setFacts(facts);
           if (!statsOn) return;
           setStats(items);
           history.push({
@@ -740,7 +737,6 @@ function Player() {
     // listeners, and the server's session, which writes the auto save.
     return () => {
       stopped = true;
-      polling = false;
       timers.forEach(clearTimeout);
       clearTimeout(qualityTimer);
       cleanup();

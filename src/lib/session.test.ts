@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { iceGathered } from "./session";
+import { type Analog, CENTRED, decodeControllerState } from "./protocol";
+import {
+  type ControllerReading,
+  HEARTBEAT_MS,
+  iceGathered,
+  inputRoundTrip,
+  RESEND_MS,
+  rtcIceServers,
+  StateSender,
+} from "./session";
 
 /** A peer connection as far as gathering goes: its state, and the event that says it moved. */
 function connection(state: RTCIceGatheringState) {
@@ -47,5 +56,127 @@ describe("iceGathered", () => {
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(done).toBe(true);
+  });
+});
+
+const reading = (over: Partial<ControllerReading> = {}): ControllerReading => ({
+  ports: [0],
+  hotkeys: { fastForward: false, rewind: false },
+  analog: [CENTRED],
+  eventAt: 0,
+  ...over,
+});
+
+/** A sender and what it sent, decoded. */
+function sender(firstSeq = 0) {
+  const sent: NonNullable<ReturnType<typeof decodeControllerState>>[] = [];
+  const s = new StateSender((packet) => {
+    const decoded = decodeControllerState(packet);
+    if (decoded) sent.push(decoded);
+  }, firstSeq);
+  return { s, sent };
+}
+
+/** Ticks `s` with `r` at every 16.7 ms display frame from `from` to `to`. */
+function frames(s: StateSender, r: ControllerReading | null, from: number, to: number) {
+  for (let t = from; t <= to; t += 1000 / 60) s.tick(r, t);
+}
+
+describe("StateSender", () => {
+  it("sends a change at once, then twice more about 16 ms apart with the same seq", () => {
+    // The input channel drops what it loses: the repeats make a press survive a lost packet
+    // without waiting for the next heartbeat.
+    const { s, sent } = sender();
+    s.tick(reading(), 0);
+    const a = reading({ ports: [1 << 8], eventAt: 990 });
+    frames(s, a, 1000, 1050);
+    const press = sent.filter((p) => p.buttons[0] === 1 << 8);
+    expect(press).toHaveLength(3);
+    expect(new Set(press.map((p) => p.seq)).size).toBe(1);
+    expect(press[0].seq).toBe(sent[0].seq + 1);
+  });
+
+  it("stamps a change with its input event when recent, else with the send", () => {
+    const { s, sent } = sender();
+    s.tick(reading(), 0);
+    s.tick(reading({ ports: [1], eventAt: 470 }), 500);
+    expect(sent.at(-1)?.clientTimeMs).toBe(470);
+    // An event 100 ms or more before the send is not this change's: a pad's timestamp can be
+    // that of an older movement.
+    s.tick(reading({ ports: [2], eventAt: 470 }), 600);
+    expect(sent.at(-1)?.clientTimeMs).toBe(600);
+  });
+
+  it("sends a heartbeat every 100 ms with a new seq while nothing changes", () => {
+    const { s, sent: all } = sender(41);
+    frames(s, reading(), 0, 1000);
+    // The first state (with its two repeats), then a heartbeat per 100 ms, each on the first
+    // frame due, and not repeated: the next heartbeat replaces a lost one.
+    const sent = all.filter((p, i) => i === 0 || p.seq !== all[i - 1].seq);
+    expect(all.length - sent.length).toBe(2);
+    expect(sent.length).toBeGreaterThanOrEqual(9);
+    expect(sent.length).toBeLessThanOrEqual(11);
+    expect(sent.map((p) => p.seq)).toEqual(sent.map((_, i) => 42 + i));
+    for (let i = 1; i < sent.length; i++) {
+      const gap = sent[i].clientTimeMs - sent[i - 1].clientTimeMs;
+      expect(gap).toBeGreaterThanOrEqual(HEARTBEAT_MS - 1);
+      expect(gap).toBeLessThanOrEqual(HEARTBEAT_MS + 1000 / 60 + 1);
+    }
+  });
+
+  it("holds nothing and no hotkeys while there is no reading (the menu, a hidden tab)", () => {
+    const { s, sent } = sender();
+    s.tick(reading({ ports: [0xffff], hotkeys: { fastForward: true, rewind: true } }), 0);
+    s.tick(null, 50);
+    expect(sent.at(-1)).toMatchObject({ buttons: [0], fastForward: false, rewind: false });
+    expect(sent.at(-1)?.analog).toBeUndefined();
+  });
+
+  it("sends sticks only while one is off centre, and a stick let go as centred", () => {
+    const { s, sent } = sender();
+    const tilted: Analog = { ...CENTRED, lx: 20000 };
+    s.tick(reading({ analog: [tilted] }), 0);
+    expect(sent.at(-1)?.analog).toEqual([tilted]);
+    s.tick(reading(), 50);
+    // Without sticks the worker centres them: the release is a change, sent as one.
+    expect(sent).toHaveLength(2);
+    expect(sent.at(-1)?.analog).toBeUndefined();
+  });
+
+  it("keeps going from a hidden tab's ticker alone", () => {
+    // Animation frames stop in a hidden tab; the ticker's 16 ms ticks must still carry the
+    // heartbeat, or the worker would let go of what it last saw held.
+    const { s, sent } = sender();
+    for (let t = 0; t <= 1000; t += RESEND_MS) s.tick(null, t);
+    expect(sent.length).toBeGreaterThanOrEqual(9);
+  });
+});
+
+describe("inputRoundTrip", () => {
+  it("measures across the 32-bit wrap of the echoed time", () => {
+    expect(inputRoundTrip(2 ** 32 + 5, 2 ** 32 - 15)).toBe(20);
+    expect(inputRoundTrip(1030.7, 1000)).toBe(30);
+  });
+
+  it("ignores a round trip of 10 s or more", () => {
+    // A tab asleep, or an ack for a state from before the clock jumped: not a measurement.
+    expect(inputRoundTrip(20_000, 10_000)).toBeNull();
+    expect(inputRoundTrip(19_999, 10_000)).toBe(9_999);
+  });
+});
+
+describe("rtcIceServers", () => {
+  it("leaves out a missing username and credential rather than sending them as text", () => {
+    // RTCPeerConnection would turn a null credential into the string "null" and fail to
+    // authenticate with the relay.
+    expect(
+      rtcIceServers([
+        { urls: ["stun:example.org:3478"], username: null, credential: null },
+        { urls: ["turn:example.org:3478"], username: "1700000000:u7", credential: "secret" },
+      ]),
+    ).toEqual([
+      { urls: ["stun:example.org:3478"] },
+      { urls: ["turn:example.org:3478"], username: "1700000000:u7", credential: "secret" },
+    ]);
   });
 });

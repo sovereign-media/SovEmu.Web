@@ -12,7 +12,7 @@ type StartPhase = Enum<"StartPhase">;
 
 export type { StartPhase };
 
-/** What the server says about a start (the `startProgress` query). */
+/** What the server says about a start (`beginSession`, then the `startProgress` query). */
 export interface StartStatus {
   phase: StartPhase;
   read?: number | null;
@@ -20,6 +20,42 @@ export interface StartStatus {
   elapsedMs: number;
   phaseMs: number;
   error?: string | null;
+}
+
+/** How often a start is asked how far it has got. */
+export const START_POLL_MS = 250;
+/** Polls in a row that may fail (a moment without the server) before the start is given up. */
+const START_POLL_FAILURES = 3;
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Follows a start to its end (SovEmu's docs/GAMEPLAY.md, "Starting a game"): `begin` starts it
+ * and answers with its first status, then `progress` is asked every {@link START_POLL_MS} until
+ * the start is `READY`, resolving with its session, or `FAILED`, rejecting with its error. Each
+ * status goes to `onStatus` on the way, for the loading bar. A caller that no longer wants the
+ * game lets this run on to the end and stops the session it resolves with.
+ */
+export async function followStart<S>(
+  begin: () => Promise<StartStatus & { session?: S | null }>,
+  progress: () => Promise<StartStatus & { session?: S | null }>,
+  onStatus: (status: StartStatus) => void,
+  sleep: (ms: number) => Promise<void> = wait,
+): Promise<S> {
+  let status = await begin();
+  let failures = 0;
+  for (;;) {
+    onStatus(status);
+    if (status.phase === "READY" && status.session) return status.session;
+    if (status.phase === "FAILED") throw new Error(status.error || "the game did not start");
+    await sleep(START_POLL_MS);
+    try {
+      status = await progress();
+      failures = 0;
+    } catch (e) {
+      if (++failures >= START_POLL_FAILURES) throw e;
+    }
+  }
 }
 
 /** Each phase's share of the bar, and what it is called. */
@@ -124,7 +160,7 @@ export function describeConnectionFailed(): LaunchView {
 }
 
 /**
- * The check of the player's connection before the stream starts (`0x83`, #243): the worker
+ * The check of the player's connection before the stream starts (`link`, #243): the worker
  * sends no video meanwhile, so it runs between the session being ready and the first picture.
  * The bar follows its time against its budget. Where the player is shows in a chip of its own
  * (`networkLabel`).

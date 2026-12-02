@@ -1,69 +1,96 @@
 import { describe, expect, it } from "vitest";
 import {
+  type Analog,
   bit,
+  type ControllerState,
   decodeAck,
-  decodeLink,
-  decodePipeline,
-  encodeAnalog,
-  encodeHotkeys,
-  encodeInput,
+  decodeControl,
+  decodeControllerState,
+  encodeControllerState,
+  encodeFacts,
+  encodePause,
   encodeStats,
 } from "./protocol";
+// A byte-for-byte copy of SovEmu's SovEmu.Backend/SovEmu.Protocol/vectors.json: replace it, never edit it.
+import VECTORS_JSON from "./protocol-vectors.json?raw";
 
-// The same vectors as `input_layout_is_stable` in SovEmu.Protocol/src/input.rs.
-describe("input protocol", () => {
-  it("encodes input exactly like the Rust reference", () => {
-    const bytes = new Uint8Array(encodeInput({ seq: 0x04030201, clientTimeMs: 0x08070605, ports: [0x0a09] }));
-    expect([...bytes]).toEqual([0x01, 1, 1, 2, 3, 4, 5, 6, 7, 8, 1, 0x09, 0x0a]);
+type Vectors = {
+  controller_state: {
+    name: string;
+    message: {
+      seq: number;
+      client_time_ms: number;
+      fast_forward: boolean;
+      rewind: boolean;
+      buttons: number[];
+      analog?: number[][];
+    };
+    hex: string;
+  }[];
+  state_ack: { name: string; message: { seq: number; client_time_ms: number }; hex: string }[];
+  control_in: { name: string; json: string }[];
+  control_out: { name: string; json: string }[];
+};
+const VECTORS = JSON.parse(VECTORS_JSON) as Vectors;
+
+const bytes = (hex: string) =>
+  new Uint8Array(
+    hex
+      .replace(/\s+/g, "")
+      .match(/../g)
+      ?.map((h) => parseInt(h, 16)) ?? [],
+  );
+const hexOf = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+const state = (m: Vectors["controller_state"][number]["message"]): ControllerState => ({
+  seq: m.seq,
+  clientTimeMs: m.client_time_ms,
+  fastForward: m.fast_forward,
+  rewind: m.rewind,
+  buttons: m.buttons,
+  ...(m.analog && {
+    analog: m.analog.map(([lx, ly, rx, ry, l2, r2]): Analog => ({ lx, ly, rx, ry, l2, r2 })),
+  }),
+});
+
+describe("the controller state, 0x10", () => {
+  it("has a case for every field the vectors exercise", () => {
+    // Guards the loops below against passing over an empty or misread file.
+    expect(VECTORS.controller_state.length).toBeGreaterThanOrEqual(3);
+    expect(VECTORS.controller_state.some((c) => c.message.analog)).toBe(true);
   });
 
-  it("encodes stats exactly like the Rust reference", () => {
-    // `stats_are_json_after_the_header`: only the values known, in the Rust struct's order.
-    const bytes = new Uint8Array(
-      encodeStats({ frames_dropped: 3, packets_lost: 2, jitter_ms: 1.5, fps: NaN, kbps: undefined }),
+  it.each(VECTORS.controller_state.map((c) => [c.name, c] as const))("encodes %s as SovEmu.Protocol does", (_, c) => {
+    // The worker reads these bytes: a field one byte off would press the wrong buttons.
+    expect(hexOf(encodeControllerState(state(c.message)))).toBe(c.hex.replace(/\s+/g, ""));
+  });
+
+  it.each(VECTORS.controller_state.map((c) => [c.name, c] as const))("decodes %s back to its message", (_, c) => {
+    expect(decodeControllerState(bytes(c.hex).buffer)).toEqual(state(c.message));
+  });
+
+  it("caps ports at four, wraps the sequence and clamps sticks rather than wrapping them", () => {
+    const encoded = encodeControllerState({
+      seq: 2 ** 32 + 1,
+      clientTimeMs: 0,
+      fastForward: false,
+      rewind: false,
+      buttons: [1, 2, 3, 4, 5],
+      analog: [{ lx: 40000, ly: -40000, rx: 0, ry: 0, l2: 0, r2: 0 }],
+    });
+    const decoded = decodeControllerState(encoded);
+    expect(decoded?.seq).toBe(1);
+    expect(decoded?.buttons).toEqual([1, 2, 3, 4]);
+    // A port without sticks given goes centred, never as stray bytes.
+    expect(decoded?.analog?.[0]).toMatchObject({ lx: 32767, ly: -32768 });
+    expect(decoded?.analog?.[3]).toEqual({ lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 });
+  });
+
+  it("sends one port when there is none, since the worker refuses zero ports", () => {
+    const encoded = new Uint8Array(
+      encodeControllerState({ seq: 1, clientTimeMs: 0, fastForward: false, rewind: false, buttons: [] }),
     );
-    expect([...bytes.slice(0, 2)]).toEqual([0x04, 1]);
-    expect(new TextDecoder().decode(bytes.slice(2))).toBe('{"jitter_ms":1.5,"packets_lost":2,"frames_dropped":3}');
-  });
-
-  it("encodes hotkeys exactly like the Rust reference", () => {
-    expect([...new Uint8Array(encodeHotkeys({ fastForward: true, rewind: true }))]).toEqual([0x02, 1, 0b11]);
-    expect([...new Uint8Array(encodeHotkeys({ fastForward: true, rewind: false }))]).toEqual([0x02, 1, 0b01]);
-    expect([...new Uint8Array(encodeHotkeys({ fastForward: false, rewind: true }))]).toEqual([0x02, 1, 0b10]);
-    expect([...new Uint8Array(encodeHotkeys({ fastForward: false, rewind: false, pause: true }))]).toEqual([
-      0x02, 1, 0b100,
-    ]);
-  });
-
-  it("encodes analog state exactly like the Rust reference", () => {
-    // `analog_layout_is_stable_and_round_trips` in SovEmu.Protocol/src/input.rs.
-    const bytes = new Uint8Array(
-      encodeAnalog({ seq: 0x04030201, ports: [{ lx: -32768, ly: 32767, rx: 1, ry: -2, l2: 0, r2: 0x1234 }] }),
-    );
-    expect([...bytes]).toEqual([0x03, 1, 1, 2, 3, 4, 1, 0x00, 0x80, 0xff, 0x7f, 1, 0, 0xfe, 0xff, 0, 0, 0x34, 0x12]);
-    // Out-of-range values clamp rather than wrap.
-    const clamped = new DataView(
-      encodeAnalog({ seq: 0, ports: [{ lx: 40000, ly: -40000, rx: 0, ry: 0, l2: 0, r2: 0 }] }),
-    );
-    expect([clamped.getInt16(7, true), clamped.getInt16(9, true)]).toEqual([32767, -32768]);
-  });
-
-  it("decodes the Rust reference ack", () => {
-    const ack = new Uint8Array([0x81, 1, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]);
-    expect(decodeAck(ack.buffer)).toEqual({ seq: 1, clientTimeMs: 2, frame: 3 });
-  });
-
-  it("rejects other messages", () => {
-    expect(decodeAck(new Uint8Array([0x81, 1]).buffer)).toBeNull();
-    expect(decodeAck(new Uint8Array([0x01, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).buffer)).toBeNull();
-    expect(decodeAck(new Uint8Array([0x81, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).buffer)).toBeNull();
-  });
-
-  it("wraps sequence numbers and caps ports at four", () => {
-    const bytes = new Uint8Array(encodeInput({ seq: 2 ** 32, clientTimeMs: 0, ports: [1, 2, 3, 4, 5] }));
-    expect(bytes.slice(2, 6)).toEqual(new Uint8Array([0, 0, 0, 0]));
-    expect(bytes[10]).toBe(4);
-    expect(bytes.length).toBe(19);
+    expect(encoded[10]).toBe(1);
   });
 
   it("numbers buttons as libretro does", () => {
@@ -73,81 +100,120 @@ describe("input protocol", () => {
   });
 });
 
-describe("pipeline messages", () => {
-  // `PIPELINE_VECTOR` in SovEmu.Protocol/src/input.rs.
-  const VECTOR =
-    '{"renderer":"llvmpipe","renderer_software":true,"video":{"codec":"h264","encoder":"x264","hardware":false,"fallbacks":[{"encoder":"vaapi","reason":"no device"}],"width":256,"height":224,"fps":60.0,"kbps":3500,"limited_by":"client","estimate_kbps":4200},"audio":{"codec":"opus","source_hz":32040.0,"kbps":128},"run_ahead":1}';
-  const message = (type: number, body: string) => {
-    const json = new TextEncoder().encode(body);
-    const out = new Uint8Array(2 + json.length);
-    out.set([type, 1]);
-    out.set(json, 2);
-    return out.buffer;
-  };
-
-  it("decodes the Rust reference", () => {
-    expect(decodePipeline(message(0x82, VECTOR))).toEqual({
-      renderer: "llvmpipe",
-      rendererSoftware: true,
-      video: {
-        codec: "h264",
-        encoder: "x264",
-        hardware: false,
-        fallbacks: [{ encoder: "vaapi", reason: "no device" }],
-        width: 256,
-        height: 224,
-        fps: 60,
-        kbps: 3500,
-        limitedBy: "client",
-        estimateKbps: 4200,
-      },
-      audio: { codec: "opus", sourceHz: 32040, kbps: 128 },
-      runAhead: 1,
-      link: null,
-    });
+describe("the ack, 0x90", () => {
+  it.each(VECTORS.state_ack.map((c) => [c.name, c] as const))("decodes %s as SovEmu.Protocol encodes it", (_, c) => {
+    expect(decodeAck(bytes(c.hex).buffer)).toEqual({ seq: c.message.seq, clientTimeMs: c.message.client_time_ms });
   });
 
-  it("tolerates missing and unknown keys and refuses anything else", () => {
-    const sparse = decodePipeline(message(0x82, '{"video":{"codec":"vp8","newer":1},"later":true}'));
-    expect(sparse?.video.codec).toBe("vp8");
-    expect(sparse?.renderer).toBeNull();
-    expect(sparse?.video.fallbacks).toEqual([]);
-    expect(decodePipeline(message(0x82, '"fast"'))).toBeNull();
-    expect(decodePipeline(message(0x82, "{not json"))).toBeNull();
-    expect(decodePipeline(message(0x04, "{}"))).toBeNull();
+  it("refuses anything else on the input channel", () => {
+    // Revision 1's ack, `0x81`, is not this client's to read any more.
+    expect(decodeAck(new Uint8Array([0x81, 1, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]).buffer)).toBeNull();
+    expect(decodeAck(new Uint8Array([0x90, 1, 2, 3, 4, 5, 6, 7]).buffer)).toBeNull();
   });
 });
 
-describe("link messages", () => {
-  // `LINK_VECTOR` in SovEmu.Protocol/src/input.rs.
-  const VECTOR =
-    '{"state":"done","elapsed_ms":640,"budget_ms":2000,"path":"relay-udp","estimate_kbps":18200,"start_kbps":12000,"rtt_ms":24.5,"stopped_by":"ceiling"}';
-  const message = (type: number, body: string) => {
-    const json = new TextEncoder().encode(body);
-    const out = new Uint8Array(2 + json.length);
-    out.set([type, 1]);
-    out.set(json, 2);
-    return out.buffer;
+describe("the control channel, client to worker", () => {
+  const vector = (name: string) => {
+    const c = VECTORS.control_in.find((v) => v.name === name);
+    expect(c, name).toBeDefined();
+    return c?.json ?? "";
   };
 
-  it("decodes the Rust reference", () => {
-    expect(decodeLink(message(0x83, VECTOR))).toEqual({
-      state: "done",
-      elapsedMs: 640,
-      budgetMs: 2000,
-      path: "relay-udp",
-      estimateKbps: 18200,
-      startKbps: 12000,
-      rttMs: 24.5,
-      stoppedBy: "ceiling",
+  it("writes pause, facts and stats exactly as the vectors", () => {
+    expect(encodePause(true)).toBe(vector("pause"));
+    const facts = JSON.parse(vector("facts"));
+    expect(encodeFacts(facts)).toBe(vector("facts"));
+    const stats = JSON.parse(vector("stats"));
+    expect(encodeStats(stats)).toBe(vector("stats"));
+  });
+
+  it("leaves the facts and the client's name out of stats", () => {
+    // They moved to `facts` and to the offer: a stats message is only the stream's numbers,
+    // whatever the object it is made from also carries.
+    const stats = { fps: 60, decoder: "ExternalDecoder", client: "web", game_mode: true } as Parameters<
+      typeof encodeStats
+    >[0];
+    expect(JSON.parse(encodeStats(stats))).toEqual({ type: "stats", fps: 60 });
+  });
+
+  it("leaves out what is not known, rather than sending null or NaN", () => {
+    expect(encodeStats({ fps: Number.NaN, kbps: undefined, jitter_ms: 1.25 })).toBe('{"type":"stats","jitter_ms":1.3}');
+    expect(encodeFacts({ decoder: "ExternalDecoder" })).toBe('{"type":"facts","decoder":"ExternalDecoder"}');
+  });
+});
+
+describe("the control channel, worker to client", () => {
+  const vector = (name: string) => VECTORS.control_out.find((v) => v.name === name)?.json ?? "";
+
+  it("reads a check still running", () => {
+    expect(decodeControl(vector("link, probing"))).toEqual({
+      type: "link",
+      link: {
+        state: "probing",
+        elapsedMs: 400,
+        budgetMs: 2000,
+        path: "direct",
+        estimateKbps: 3000,
+        startKbps: 0,
+        rttMs: null,
+        stoppedBy: "",
+      },
     });
   });
 
-  it("reads a check still running, and refuses anything else", () => {
-    // While probing the worker has no result yet: the client must still read the progress.
-    const probing = decodeLink(message(0x83, '{"state":"probing","elapsed_ms":100,"newer":1}'));
-    expect(probing).toMatchObject({ state: "probing", elapsedMs: 100, path: "", rttMs: null });
-    expect(decodeLink(message(0x83, "[1]"))).toBeNull();
-    expect(decodeLink(message(0x82, "{}"))).toBeNull();
+  it("reads the check's result", () => {
+    expect(decodeControl(vector("link, done"))).toEqual({
+      type: "link",
+      link: {
+        state: "done",
+        elapsedMs: 1250,
+        budgetMs: 2000,
+        path: "relay-udp",
+        estimateKbps: 9000,
+        startKbps: 6500,
+        rttMs: 18.5,
+        stoppedBy: "steady",
+      },
+    });
+  });
+
+  it("reads the pipeline, a missing renderer as none", () => {
+    expect(decodeControl(vector("pipeline"))).toEqual({
+      type: "pipeline",
+      pipeline: {
+        renderer: null,
+        rendererSoftware: false,
+        video: {
+          codec: "vp9",
+          encoder: "libvpx",
+          hardware: false,
+          fallbacks: [],
+          width: 256,
+          height: 224,
+          fps: 60.0988,
+          kbps: 5000,
+          limitedBy: "",
+          estimateKbps: 9000,
+        },
+        audio: { codec: "opus", sourceHz: 32040.5, kbps: 128 },
+        runAhead: 0,
+      },
+    });
+  });
+
+  it("ignores a type it does not know, and anything that is not a JSON object", () => {
+    // A newer worker may say more: a client must carry on, not fail.
+    const unknown = vector("unknown type");
+    expect(unknown).not.toBe("");
+    expect(decodeControl(unknown)).toBeNull();
+    expect(decodeControl("[1]")).toBeNull();
+    expect(decodeControl("{not json")).toBeNull();
+    expect(decodeControl(`{"type":"link","pad":"${"x".repeat(17 * 1024)}"}`)).toBeNull();
+  });
+
+  it("tolerates missing and unknown keys", () => {
+    const sparse = decodeControl('{"type":"pipeline","video":{"codec":"vp9","newer":1},"later":true}');
+    expect(sparse?.type === "pipeline" && sparse.pipeline.video.codec).toBe("vp9");
+    expect(sparse?.type === "pipeline" && sparse.pipeline.video.fallbacks).toEqual([]);
   });
 });

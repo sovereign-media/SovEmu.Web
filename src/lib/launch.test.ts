@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   describeConnecting,
   describeFirstPicture,
   describeLink,
   describeStart,
   ForwardOnly,
+  followStart,
   loadingBackground,
   newStartId,
   RECONNECT_REFILL_MS,
@@ -147,5 +148,107 @@ describe("reconnectsUsed", () => {
   it("gives the reconnects back once a connection has stayed up", () => {
     expect(reconnectsUsed(3, RECONNECT_REFILL_MS)).toBe(0);
     expect(reconnectsUsed(1, 60 * 60_000)).toBe(0);
+  });
+});
+
+describe("followStart", () => {
+  type Status = Parameters<typeof describeStart>[0] & { session?: { id: string } | null };
+  const at = (phase: Status["phase"], over: Partial<Status> = {}): Status => ({
+    phase,
+    elapsedMs: 0,
+    phaseMs: 0,
+    ...over,
+  });
+  /** `progress` answering each status in turn, and the sleeps asked for. */
+  const polls = (...answers: (Status | Error)[]) => {
+    const progress = vi.fn(async () => {
+      const next = answers.shift();
+      if (!next || next instanceof Error) throw next ?? new Error("asked once too often");
+      return next;
+    });
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => void sleeps.push(ms);
+    return { progress, sleep, sleeps };
+  };
+
+  it("begins, then polls every 250 ms until ready, with the session ready gives", async () => {
+    // beginSession answers at once: the session comes only with READY, from startProgress.
+    const { progress, sleep, sleeps } = polls(
+      at("CORE"),
+      at("CONTENT", { read: 1, total: 2 }),
+      at("READY", { session: { id: "s1" } }),
+    );
+    const seen: string[] = [];
+    const session = await followStart(
+      async () => at("LAUNCHING"),
+      progress,
+      (p) => seen.push(p.phase),
+      sleep,
+    );
+    expect(session).toEqual({ id: "s1" });
+    expect(seen).toEqual(["LAUNCHING", "CORE", "CONTENT", "READY"]);
+    expect(sleeps).toEqual([250, 250, 250]);
+  });
+
+  it("is done at once when the start is ready as it begins", async () => {
+    const { progress, sleep } = polls();
+    await expect(
+      followStart(
+        async () => at("READY", { session: { id: "s2" } }),
+        progress,
+        () => {},
+        sleep,
+      ),
+    ).resolves.toEqual({
+      id: "s2",
+    });
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it("fails with the server's error when the start fails", async () => {
+    const { progress, sleep } = polls(at("FAILED", { error: "the core crashed" }));
+    await expect(
+      followStart(
+        async () => at("LAUNCHING"),
+        progress,
+        () => {},
+        sleep,
+      ),
+    ).rejects.toThrow("the core crashed");
+  });
+
+  it("rides out a poll or two that fail, but not the server gone", async () => {
+    // One lost request must not end a start that is going well; a server that stays away must
+    // not leave the bar polling for ever.
+    const ok = polls(new Error("offline"), new Error("offline"), at("READY", { session: { id: "s3" } }));
+    await expect(
+      followStart(
+        async () => at("CORE"),
+        ok.progress,
+        () => {},
+        ok.sleep,
+      ),
+    ).resolves.toEqual({ id: "s3" });
+    const gone = polls(new Error("offline"), new Error("offline"), new Error("offline"));
+    await expect(
+      followStart(
+        async () => at("CORE"),
+        gone.progress,
+        () => {},
+        gone.sleep,
+      ),
+    ).rejects.toThrow("offline");
+  });
+
+  it("fails when the start cannot begin", async () => {
+    const { progress, sleep } = polls();
+    await expect(
+      followStart(
+        async () => Promise.reject(new Error("no such game")),
+        progress,
+        () => {},
+        sleep,
+      ),
+    ).rejects.toThrow("no such game");
   });
 });

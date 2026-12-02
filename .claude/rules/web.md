@@ -82,7 +82,8 @@ How the web client is put together. Code style is [react.md](react.md); tests ar
   with the focus logic in `src/lib/` (`home.ts`, `menu.ts`); Radix supplies the surfaces. Where
   both would see a key (Escape, Enter), make sure only one acts.
 - **Latency first.** Receivers ask for `jitterBufferTarget = 0`; the input channel is unordered
-  with no retransmits and carries full state on every change plus a 100 ms heartbeat; video is
+  with no retransmits and carries full state on every change (sent twice more, 16 ms apart) plus
+  a 100 ms heartbeat, and what must arrive goes on the ordered `control` channel; video is
   scaled with `image-rendering: pixelated` (the `.pixelated` class) unless the player chose the
   Smooth display filter; the other filters draw on a WebGL canvas (`src/lib/filter.ts`).
 - The wire format and controllers are shared with the other clients: see

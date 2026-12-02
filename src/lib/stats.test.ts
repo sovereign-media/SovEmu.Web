@@ -96,6 +96,18 @@ describe("StatsSampler", () => {
     expect(items.find((i) => i.label === "Network RTT")?.value).toBe("4.0 ms");
   });
 
+  it("tells the decoder apart from the stats, as a fact", async () => {
+    // The decoder rarely changes: it goes once on the control channel as `facts`, and a
+    // stats message carries only the stream's numbers.
+    const s = session([[video({ decoderImplementation: "ExternalDecoder" })]]);
+    const { numbers, facts } = await new StatsSampler().sample(s);
+    expect(facts).toEqual({ decoder: "ExternalDecoder" });
+    expect(numbers).not.toHaveProperty("decoder");
+    // A browser that names no decoder (Firefox, Safari) has no facts to tell.
+    const none = await new StatsSampler().sample(session([[video()]]));
+    expect(none.facts).toEqual({});
+  });
+
   it("leaves out the jitter and decode it cannot work out, rather than dividing by zero", async () => {
     const sampler = new StatsSampler();
     const s = session([[video()], [video({ bytesReceived: 1000 })]]);

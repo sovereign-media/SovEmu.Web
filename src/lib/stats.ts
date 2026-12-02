@@ -4,7 +4,7 @@ import { selectedPair } from "./connectionTest";
 import { clientPath, networkItems } from "./link";
 import { median } from "./numbers";
 import { decoderLabel, pipelineItems } from "./pipeline";
-import type { ClientStats } from "./protocol";
+import type { ClientFacts, ClientStats } from "./protocol";
 import type { Session } from "./session";
 
 export interface StatItem {
@@ -12,10 +12,12 @@ export interface StatItem {
   value: string;
 }
 
-/** What the overlay shows: its rows, and the same numbers for the worker. */
+/** What the overlay shows: its rows, the same numbers for the worker, and the facts beside them. */
 export interface StatsSample {
   items: StatItem[];
   numbers: ClientStats;
+  /** What rarely changes (the decoder, once the browser names it): told apart from the stats. */
+  facts: ClientFacts;
   /** Sound's wait in its jitter buffer, ms (NaN where unknown): the graph's third line, not sent. */
   audioMs?: number;
 }
@@ -57,7 +59,7 @@ export class StatsSampler {
     );
     // Before the first frame (the worker checking the connection): the path and the round
     // trip already go to the worker, which needs them to judge the link.
-    if (!v) return { items: network, numbers: { net_rtt_ms: netRtt, path } };
+    if (!v) return { items: network, numbers: { net_rtt_ms: netRtt, path }, facts: {} };
 
     const delta = (key: string) => (pv ? (v[key] ?? 0) - (pv[key] ?? 0) : 0);
     const dt = prev ? (now.t - prev.t) / 1000 : 0;
@@ -96,9 +98,12 @@ export class StatsSampler {
       kbps,
       packets_lost: lost,
       frames_dropped: v.framesDropped,
-      decoder: typeof v.decoderImplementation === "string" ? v.decoderImplementation : undefined,
       path,
     };
+    const facts: ClientFacts =
+      typeof v.decoderImplementation === "string" && v.decoderImplementation
+        ? { decoder: v.decoderImplementation }
+        : {};
     const items = [
       { label: "Estimated button→pixel", value: fmt(estimate, " ms") },
       { label: "Measured button→frame", value: fmt(session.latency.medianMs, " ms") },
@@ -127,6 +132,6 @@ export class StatsSampler {
     // The server's side, as its worker last said.
     if (session.pipeline) items.push(...pipelineItems(session.pipeline));
     items.push(...network);
-    return { items, numbers, audioMs };
+    return { items, numbers, facts, audioMs };
   }
 }

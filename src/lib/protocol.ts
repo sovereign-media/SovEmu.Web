@@ -1,17 +1,29 @@
-// The input channel's wire format, mirroring SovEmu.Protocol (src/input.rs) byte for byte.
-// protocol.test.ts checks these against the same vectors as the Rust tests; change both together.
+// The gameplay contract's messages (SovEmu's docs/GAMEPLAY.md, revision 2), mirroring
+// SovEmu.Protocol (`src/controller.rs`, `src/control.rs`) byte for byte. protocol.test.ts checks
+// them against `protocol-vectors.json`, a copy of SovEmu.Protocol's `vectors.json`; change both
+// together.
+//
+// Two DataChannels: `input` (unordered, no retransmits) carries the controller state `0x10` and
+// its ack `0x90`, binary and little-endian; `control` (ordered, reliable) carries JSON text, one
+// object per message with its kind in `type`.
 
-export const INPUT_VERSION = 1;
 export const INPUT_CHANNEL = "input";
+export const CONTROL_CHANNEL = "control";
 export const MAX_PORTS = 4;
+/** The longest control message read: 16 KiB. */
+const MAX_CONTROL_LEN = 16 * 1024;
 
-const TYPE_INPUT = 0x01;
-const TYPE_HOTKEYS = 0x02;
-const TYPE_ANALOG = 0x03;
-const TYPE_STATS = 0x04;
-const TYPE_ACK = 0x81;
-const TYPE_PIPELINE = 0x82;
-const TYPE_LINK = 0x83;
+const TYPE_STATE = 0x10;
+const TYPE_STATE_ACK = 0x90;
+/** The flags byte of `0x10`. */
+const FAST_FORWARD = 1;
+const REWIND = 2;
+const ANALOG = 4;
+/** `0x10` up to the buttons: type, seq, client time, flags, port count. */
+const STATE_HEADER = 11;
+/** Six i16 per port. */
+const ANALOG_PORT = 12;
+const STATE_ACK_LEN = 9;
 
 /** RetroPad button ids (libretro RETRO_DEVICE_ID_JOYPAD_*): bit n of a port's state. */
 export const Button = {
@@ -36,47 +48,10 @@ export type ButtonName = keyof typeof Button;
 
 export const bit = (name: ButtonName): number => 1 << Button[name];
 
-export interface InputPacket {
-  seq: number;
-  clientTimeMs: number;
-  /** Button state per port, ports 0..n. */
-  ports: number[];
-}
-
-export interface InputAck {
-  seq: number;
-  clientTimeMs: number;
-  /** The emulated frame that first saw the input. */
-  frame: number;
-}
-
-export function encodeInput(packet: InputPacket): ArrayBuffer {
-  const ports = packet.ports.slice(0, MAX_PORTS);
-  const buf = new ArrayBuffer(11 + 2 * ports.length);
-  const view = new DataView(buf);
-  view.setUint8(0, TYPE_INPUT);
-  view.setUint8(1, INPUT_VERSION);
-  view.setUint32(2, packet.seq >>> 0, true);
-  view.setUint32(6, packet.clientTimeMs >>> 0, true);
-  view.setUint8(10, ports.length);
-  ports.forEach((state, i) => {
-    view.setUint16(11 + 2 * i, state & 0xffff, true);
-  });
-  return buf;
-}
-
+/** The emulator's own controls, held like buttons. */
 export interface Hotkeys {
   fastForward: boolean;
   rewind: boolean;
-  /** The game is paused (the in-game menu is open): the worker runs no frames. */
-  pause?: boolean;
-}
-
-/** The hotkeys flags byte: bit 0 fast-forward, bit 1 rewind, bit 2 pause. */
-export const hotkeyBits = (h: Hotkeys): number => (h.fastForward ? 1 : 0) | (h.rewind ? 2 : 0) | (h.pause ? 4 : 0);
-
-export function encodeHotkeys(h: Hotkeys): ArrayBuffer {
-  return new Uint8Array([TYPE_HOTKEYS, INPUT_VERSION, hotkeyBits(h)]).buffer;
 }
 
 /** One port's analog controls: sticks −32768..32767 (x right, y down), triggers 0..32767. */
@@ -94,112 +69,178 @@ export const CENTRED: Analog = { lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 };
 export const analogEqual = (a: Analog, b: Analog) =>
   a.lx === b.lx && a.ly === b.ly && a.rx === b.rx && a.ry === b.ry && a.l2 === b.l2 && a.r2 === b.r2;
 
-export function encodeAnalog(packet: { seq: number; ports: Analog[] }): ArrayBuffer {
-  const ports = packet.ports.slice(0, MAX_PORTS);
-  const buf = new ArrayBuffer(7 + 12 * ports.length);
+/**
+ * The whole state of the controllers, `0x10`: every port's buttons, the hotkeys and, when given,
+ * every port's sticks (left out, they are centred). A lost packet is replaced by the next.
+ */
+export interface ControllerState extends Hotkeys {
+  /** Up by one for each new state or heartbeat, wrapping; a resend keeps its number. */
+  seq: number;
+  /** A monotonic clock in ms, modulo 2³²: the worker echoes it in the ack. */
+  clientTimeMs: number;
+  /** Button state per port, ports 0..n (1 to 4). */
+  buttons: number[];
+  /** Sticks and triggers per port, one per port in `buttons`. */
+  analog?: Analog[];
+}
+
+const clampI16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v)));
+
+export function encodeControllerState(s: ControllerState): ArrayBuffer {
+  const buttons = (s.buttons.length ? s.buttons : [0]).slice(0, MAX_PORTS);
+  const n = buttons.length;
+  const buf = new ArrayBuffer(STATE_HEADER + 2 * n + (s.analog ? ANALOG_PORT * n : 0));
   const view = new DataView(buf);
-  view.setUint8(0, TYPE_ANALOG);
-  view.setUint8(1, INPUT_VERSION);
-  view.setUint32(2, packet.seq >>> 0, true);
-  view.setUint8(6, ports.length);
-  ports.forEach((a, i) => {
-    [a.lx, a.ly, a.rx, a.ry, a.l2, a.r2].forEach((v, j) => {
-      view.setInt16(7 + 12 * i + 2 * j, Math.max(-32768, Math.min(32767, Math.round(v))), true);
-    });
+  view.setUint8(0, TYPE_STATE);
+  view.setUint32(1, s.seq >>> 0, true);
+  view.setUint32(5, s.clientTimeMs >>> 0, true);
+  view.setUint8(9, (s.fastForward ? FAST_FORWARD : 0) | (s.rewind ? REWIND : 0) | (s.analog ? ANALOG : 0));
+  view.setUint8(10, n);
+  buttons.forEach((state, i) => {
+    view.setUint16(STATE_HEADER + 2 * i, state & 0xffff, true);
   });
+  if (s.analog) {
+    const at = STATE_HEADER + 2 * n;
+    for (let i = 0; i < n; i++) {
+      const a = s.analog[i] ?? CENTRED;
+      [a.lx, a.ly, a.rx, a.ry, a.l2, a.r2].forEach((v, j) => {
+        view.setInt16(at + ANALOG_PORT * i + 2 * j, clampI16(v), true);
+      });
+    }
+  }
   return buf;
 }
+
+/** Reads a controller state (the worker's side; here for the tests), or null for anything else. */
+export function decodeControllerState(data: ArrayBuffer): ControllerState | null {
+  if (data.byteLength < STATE_HEADER) return null;
+  const view = new DataView(data);
+  if (view.getUint8(0) !== TYPE_STATE) return null;
+  const flags = view.getUint8(9);
+  const n = view.getUint8(10);
+  if (n === 0 || n > MAX_PORTS) return null;
+  const analog = (flags & ANALOG) !== 0;
+  if (data.byteLength < STATE_HEADER + 2 * n + (analog ? ANALOG_PORT * n : 0)) return null;
+  const buttons = Array.from({ length: n }, (_, i) => view.getUint16(STATE_HEADER + 2 * i, true));
+  const state: ControllerState = {
+    seq: view.getUint32(1, true),
+    clientTimeMs: view.getUint32(5, true),
+    fastForward: (flags & FAST_FORWARD) !== 0,
+    rewind: (flags & REWIND) !== 0,
+    buttons,
+  };
+  if (analog) {
+    const at = STATE_HEADER + 2 * n;
+    state.analog = Array.from({ length: n }, (_, i) => {
+      const v = (j: number) => view.getInt16(at + ANALOG_PORT * i + 2 * j, true);
+      return { lx: v(0), ly: v(1), rx: v(2), ry: v(3), l2: v(4), r2: v(5) };
+    });
+  }
+  return state;
+}
+
+/** The worker took the state `seq` into a frame whose video follows (`0x90`). */
+export interface StateAck {
+  seq: number;
+  /** The state's `clientTimeMs`, echoed. */
+  clientTimeMs: number;
+}
+
+/** Decodes an ack, or returns null for anything else. */
+export function decodeAck(data: ArrayBuffer): StateAck | null {
+  if (data.byteLength < STATE_ACK_LEN) return null;
+  const view = new DataView(data);
+  if (view.getUint8(0) !== TYPE_STATE_ACK) return null;
+  return { seq: view.getUint32(1, true), clientTimeMs: view.getUint32(5, true) };
+}
+
+// --- The control channel
 
 /**
  * The client's view of the stream, sent once a second while playing (the stats overlay's
  * numbers, whether or not it is open): the worker lowers the video bitrate for a client that
  * is not keeping up (`fps`, `frames_dropped`, `decode_ms`) and logs the client's view beside
- * its own (`client stats`). Times in ms, rates in kbit/s; every key is optional. The keys and their order are `ClientStats` in SovEmu.Protocol.
+ * its own. Times in ms, rates in kbit/s; every key is optional. What rarely changes goes as
+ * {@link ClientFacts}, and the client's name with the offer.
  */
 export interface ClientStats {
-  client?: string;
-  estimate_ms?: number;
-  /** Button to frame, measured (`latency.ts`). */
-  input_to_frame_ms?: number;
-  input_rtt_p50_ms?: number;
-  input_rtt_p95_ms?: number;
-  net_rtt_ms?: number;
-  jitter_ms?: number;
-  decode_ms?: number;
-  width?: number;
-  height?: number;
   fps?: number;
-  kbps?: number;
-  packets_lost?: number;
   /** Video frames dropped since the stream began (getStats' `framesDropped`). */
   frames_dropped?: number;
-  game_mode?: boolean;
-  wifi_lock?: boolean;
-  low_latency_decode?: boolean;
-  /** The video decoder (getStats' `decoderImplementation`). */
-  decoder?: string;
+  decode_ms?: number;
+  net_rtt_ms?: number;
   /**
    * How this client reaches the worker, from its selected candidate pair (`linkPath` in
    * `stats.ts`): `direct`, or through the relay over `relay-udp`, `relay-tcp` or `relay-tls`.
    * Only the client can tell the relay's transports apart.
    */
   path?: string;
+  packets_lost?: number;
+  jitter_ms?: number;
+  kbps?: number;
+  width?: number;
+  height?: number;
+  input_rtt_p50_ms?: number;
+  input_rtt_p95_ms?: number;
+  /** Button to frame, measured (`latency.ts`). */
+  input_to_frame_ms?: number;
+  estimate_ms?: number;
 }
 
+/** The order of the contract's table (and of the shared vectors). */
 const STATS_KEYS: (keyof ClientStats)[] = [
-  "client",
-  "estimate_ms",
-  "input_to_frame_ms",
-  "input_rtt_p50_ms",
-  "input_rtt_p95_ms",
-  "net_rtt_ms",
-  "jitter_ms",
+  "fps",
+  "frames_dropped",
   "decode_ms",
+  "net_rtt_ms",
+  "path",
+  "packets_lost",
+  "jitter_ms",
+  "kbps",
   "width",
   "height",
-  "fps",
-  "kbps",
-  "packets_lost",
-  "frames_dropped",
-  "game_mode",
-  "wifi_lock",
-  "low_latency_decode",
-  "decoder",
-  "path",
+  "input_rtt_p50_ms",
+  "input_rtt_p95_ms",
+  "input_to_frame_ms",
+  "estimate_ms",
 ];
 
-/** `0x04`, the version, then the known values as a JSON object (unknown and non-finite ones left out). */
-export function encodeStats(stats: ClientStats): ArrayBuffer {
-  const known: Record<string, unknown> = {};
-  for (const key of STATS_KEYS) {
-    const v = stats[key];
-    if (v === undefined || v === null || (typeof v === "number" && !Number.isFinite(v))) continue;
-    known[key] = typeof v === "number" ? Math.round(v * 10) / 10 : v;
-  }
-  const body = new TextEncoder().encode(JSON.stringify(known));
-  const out = new Uint8Array(2 + body.length);
-  out.set([TYPE_STATS, INPUT_VERSION]);
-  out.set(body, 2);
-  return out.buffer;
+/**
+ * What the client knows of its own end, sent once known and again if it changes. A browser
+ * knows only its decoder (getStats' `decoderImplementation`), and not always that.
+ */
+export interface ClientFacts {
+  decoder?: string;
+  low_latency_decode?: boolean;
+  game_mode?: boolean;
+  wifi_lock?: boolean;
 }
 
-/** Decodes an ack, or returns null for anything else. */
-export function decodeAck(data: ArrayBuffer): InputAck | null {
-  if (data.byteLength < 14) return null;
-  const view = new DataView(data);
-  if (view.getUint8(0) !== TYPE_ACK || view.getUint8(1) !== INPUT_VERSION) return null;
-  return {
-    seq: view.getUint32(2, true),
-    clientTimeMs: view.getUint32(6, true),
-    frame: view.getUint32(10, true),
-  };
+const FACTS_KEYS: (keyof ClientFacts)[] = ["decoder", "low_latency_decode", "game_mode", "wifi_lock"];
+
+/** `type` first, then the known values of `keys` (unknown and non-finite ones left out). */
+function controlJson<T extends object>(type: string, values: T, keys: (keyof T)[]): string {
+  const known: Record<string, unknown> = { type };
+  for (const key of keys) {
+    const v = values[key];
+    if (v === undefined || v === null || (typeof v === "number" && !Number.isFinite(v))) continue;
+    known[key as string] = typeof v === "number" ? Math.round(v * 10) / 10 : v;
+  }
+  return JSON.stringify(known);
 }
+
+/** `pause`: the in-game menu is open, so the game holds still, until `false` or the channel closes. */
+export const encodePause = (paused: boolean): string => JSON.stringify({ type: "pause", paused });
+
+export const encodeFacts = (facts: ClientFacts): string => controlJson("facts", facts, FACTS_KEYS);
+
+/** `stats`: only the stream's numbers, whatever else the object carries. */
+export const encodeStats = (stats: ClientStats): string => controlJson("stats", stats, STATS_KEYS);
 
 /**
- * How the worker makes the stream (`0x82`, then the version, then JSON): what draws the picture,
- * the video codec and encoder (and any it fell back from, with why), the audio, and run-ahead.
- * Sent when the channel opens, when anything changes, and every 2 s. `Pipeline` in
- * SovEmu.Protocol; every key may be missing.
+ * How the worker makes the stream (`pipeline`, sent when the stream starts and when any of it
+ * changes): what draws the picture, the video codec and encoder (and any it fell back from,
+ * with why), the audio, and run-ahead. `Pipeline` in SovEmu.Protocol; every key may be missing.
  */
 export interface Pipeline {
   /** The OpenGL renderer a 3D core draws with; null for a core that draws on the CPU. */
@@ -216,24 +257,22 @@ export interface Pipeline {
     fps: number;
     /**
      * The video bitrate as last told to the player, kbit/s: it moves in steps worth a notice,
-     * so a change from the one before is shown (`qualityNotice`). 0: unknown (an older server).
+     * so a change from the one before is shown (`qualityNotice`). 0: unknown.
      */
     kbps: number;
     /** What held it down when it last fell: `connection`, `client`, or empty. */
     limitedBy: string;
-    /** The send-bandwidth estimate now, kbit/s, video and audio (0: unknown, an older server). */
+    /** The send-bandwidth estimate now, kbit/s, video and audio (0: unknown). */
     estimateKbps: number;
   };
   audio: { codec: string; sourceHz: number; kbps: number };
   runAhead: number;
-  /** The check of the connection before the stream started, once done; null without one. */
-  link: Link | null;
 }
 
 /**
- * The check of the player's connection before a game starts (`0x83`, then the version, then
- * JSON; `Link` in SovEmu.Protocol, #243): while `state` is `probing` no video is sent and the
- * loading bar shows "Checking your connection"; once `done` the stream starts at `startKbps`.
+ * The check of the player's connection before a game starts (`link`, #243): while `state` is
+ * `probing` no video is sent and the loading bar shows "Checking your connection"; once `done`
+ * the stream starts at `startKbps`. Sent again if its `path` changes.
  */
 export interface Link {
   state: "probing" | "done" | "";
@@ -248,14 +287,15 @@ export interface Link {
   stoppedBy: string;
 }
 
+/** A message from the worker on the control channel this client reads. */
+export type ControlOut = { type: "link"; link: Link } | { type: "pipeline"; pipeline: Pipeline };
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-function toLink(json: unknown): Link | null {
-  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
-  const l = json as Record<string, unknown>;
+function toLink(l: Record<string, unknown>): Link {
   const state = str(l.state);
   return {
     state: state === "probing" || state === "done" ? state : "",
@@ -269,31 +309,7 @@ function toLink(json: unknown): Link | null {
   };
 }
 
-/** Decodes a link message, or returns null for anything else. */
-export function decodeLink(data: ArrayBuffer): Link | null {
-  if (data.byteLength < 3 || data.byteLength > 1024) return null;
-  const bytes = new Uint8Array(data);
-  if (bytes[0] !== TYPE_LINK || bytes[1] !== INPUT_VERSION) return null;
-  try {
-    return toLink(JSON.parse(new TextDecoder().decode(bytes.subarray(2))));
-  } catch {
-    return null;
-  }
-}
-
-/** Decodes a pipeline message, or returns null for anything else. */
-export function decodePipeline(data: ArrayBuffer): Pipeline | null {
-  if (data.byteLength < 3 || data.byteLength > 4096) return null;
-  const bytes = new Uint8Array(data);
-  if (bytes[0] !== TYPE_PIPELINE || bytes[1] !== INPUT_VERSION) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(new TextDecoder().decode(bytes.subarray(2)));
-  } catch {
-    return null;
-  }
-  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
-  const p = json as Record<string, unknown>;
+function toPipeline(p: Record<string, unknown>): Pipeline {
   const video = obj(p.video);
   const audio = obj(p.audio);
   return {
@@ -316,6 +332,21 @@ export function decodePipeline(data: ArrayBuffer): Pipeline | null {
     },
     audio: { codec: str(audio.codec), sourceHz: num(audio.source_hz), kbps: num(audio.kbps) },
     runAhead: num(p.run_ahead),
-    link: p.link === undefined ? null : toLink(p.link),
   };
+}
+
+/** Decodes a control message from the worker, or returns null for one of a kind this client does not read. */
+export function decodeControl(text: string): ControlOut | null {
+  if (typeof text !== "string" || text.length > MAX_CONTROL_LEN) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
+  const message = json as Record<string, unknown>;
+  if (message.type === "link") return { type: "link", link: toLink(message) };
+  if (message.type === "pipeline") return { type: "pipeline", pipeline: toPipeline(message) };
+  return null;
 }

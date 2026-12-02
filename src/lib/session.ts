@@ -171,6 +171,9 @@ export interface SessionOptions {
 
 export class Session {
   readonly pc: RTCPeerConnection;
+  /** The video and audio receivers, whose own stats the overlay and the worker's stats read. */
+  readonly videoReceiver: RTCRtpReceiver;
+  readonly audioReceiver: RTCRtpReceiver;
   /** Recent input round trips (send -> server applies on a frame -> ack), in ms. */
   readonly inputRtts: number[] = [];
   /** Button to frame, measured from acks and the frames shown after them. */
@@ -212,8 +215,8 @@ export class Session {
       bundlePolicy: "max-bundle",
       rtcpMuxPolicy: "require",
     });
-    this.pc.addTransceiver("video", { direction: "recvonly" });
-    this.pc.addTransceiver("audio", { direction: "recvonly" });
+    this.videoReceiver = this.pc.addTransceiver("video", { direction: "recvonly" }).receiver;
+    this.audioReceiver = this.pc.addTransceiver("audio", { direction: "recvonly" }).receiver;
     // Both channels before the offer, so it carries them. A new connection numbers its states
     // afresh from anywhere: the worker takes the first it sees.
     this.input = this.pc.createDataChannel(INPUT_CHANNEL, { ordered: false, maxRetransmits: 0 });

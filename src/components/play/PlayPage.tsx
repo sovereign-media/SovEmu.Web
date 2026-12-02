@@ -32,7 +32,6 @@ import { FILTERS, type FilterMode, filterLabel, systemFilter, VideoFilter, withF
 import { goBack } from "../../lib/go";
 import { unanswered } from "../../lib/graphql";
 import { InputState, touchControlsWanted } from "../../lib/input";
-import { LatencyHistory, type LatencyPoint, twoColumns } from "../../lib/latency";
 import {
   CONNECT_TIMEOUT_MS,
   DISCONNECTED_GRACE_MS,
@@ -55,7 +54,7 @@ import { listenNav } from "../../lib/nav";
 import type { QualityNotice } from "../../lib/pipeline";
 import type { ButtonName, Link } from "../../lib/protocol";
 import { rtcIceServers, Session } from "../../lib/session";
-import { type StatItem, StatsSampler } from "../../lib/stats";
+import { StatsFeed, StatsSampler } from "../../lib/stats";
 import { ago } from "../../lib/time";
 import Shell from "../Shell";
 import { cn } from "../ui/cn";
@@ -65,9 +64,9 @@ import { CheatsPage } from "./CheatsPage";
 import { ControllersPage } from "./ControllersPage";
 import { FilterPreview, pictureSize } from "./FilterPreview";
 import { GameOverlay, releaseYear } from "./GameOverlay";
-import { GRAPH_KEY, LatencyGraph } from "./LatencyGraph";
 import { type LoadingProgress, LoadingScreen, type StartChoice } from "./LoadingScreen";
 import { QualityChip } from "./QualityChip";
+import { STATS_WARNING, StatsOverlay } from "./StatsOverlay";
 import { TouchController } from "./TouchController";
 import { usePadFocus } from "./usePadFocus";
 
@@ -155,15 +154,12 @@ function Player() {
   const screen = useScreen();
   /** How the picture is drawn: through the canvas (a filter), else the video element, sharp or not. */
   const [drawn, setDrawn] = useState({ canvas: false, pixelated: true });
-  const [stats, setStats] = useState<StatItem[] | null>(() => (statsWanted() ? [] : null));
+  /** Whether the stats overlay is up: it samples nothing itself, and re-renders alone (`StatsFeed`). */
+  const [statsShown, setStatsShown] = useState(statsWanted);
+  const statsFeed = useRef<StatsFeed | null>(null);
+  statsFeed.current ??= new StatsFeed();
   /** The worker changed the stream's quality: the notice at the top of the screen, for a moment. */
   const [quality, setQuality] = useState<QualityNotice | null>(null);
-  // The graph's last minute, a copy of `history`'s points per sample so React redraws it.
-  const [graph, setGraph] = useState<{ points: LatencyPoint[]; max: number; audioMax: number | null }>({
-    points: [],
-    max: 50,
-    audioMax: null,
-  });
   /** Continue or Start over, asked on the loading screen when there is an auto save. */
   const [choice, setChoice] = useState<StartChoice | null>(null);
   /** Cheats (in the menu's panel) or Controllers (over the game), while which the stack ignores the pad. */
@@ -180,6 +176,7 @@ function Player() {
 
   useEffect(() => {
     const stack = menus.current!;
+    const feed = statsFeed.current!;
     let info: SessionInfo | null = null;
     let session: Session | null = null;
     /** The first connection, made ready while the game loads, until it is sent (`connect`). */
@@ -211,7 +208,6 @@ function Player() {
     }
     touchscreen.addEventListener("change", wantTouch, { signal: watching.signal });
     const sampler = new StatsSampler();
-    const history = new LatencyHistory();
     const filter = new VideoFilter(video.current!, canvas.current!);
     /** The filter for this game's system (docs/DISPLAY_FILTERS.md), the user's, kept on the server. */
     let filterMode: FilterMode = "SHARP";
@@ -630,8 +626,7 @@ function Player() {
             run: () => {
               statsOn = !statsOn;
               localStorage.setItem(STATS_KEY, statsOn ? "1" : "0");
-              if (!statsOn) history.clear();
-              setStats(statsOn ? [] : null);
+              setStatsShown(statsOn);
               stack.replace(gameMenu());
             },
           },
@@ -715,17 +710,10 @@ function Player() {
           }
           // Sampled whether or not the overlay is open: the worker adapts the video bitrate to
           // how this client keeps up, and logs its view beside its own health lines.
-          const { items, numbers, facts, audioMs } = await sampler.sample(session);
-          session.sendStats(numbers);
-          session.setFacts(facts);
-          if (!statsOn) return;
-          setStats(items);
-          history.push({
-            measured: numbers.input_to_frame_ms ?? NaN,
-            estimate: numbers.estimate_ms ?? NaN,
-            audio: audioMs ?? NaN,
-          });
-          setGraph({ points: [...history.points], max: history.scaleMax, audioMax: history.audioScaleMax });
+          const sample = await sampler.sample(session);
+          session.sendStats(sample.numbers);
+          session.setFacts(sample.facts);
+          feed.publish(sample);
         }, 1000),
       );
 
@@ -876,7 +864,7 @@ function Player() {
 
       {quality && <QualityChip notice={quality} />}
 
-      {stats && <StatsOverlay stats={stats} graph={graph} />}
+      {statsShown && <StatsOverlay feed={statsFeed.current} />}
     </main>
   );
 }
@@ -982,54 +970,8 @@ function MenuRow({ item, on, onPick }: MenuRowProps) {
   );
 }
 
-type StatsOverlayProps = {
-  stats: StatItem[];
-  graph: { points: LatencyPoint[]; max: number; audioMax: number | null };
-};
-
-/**
- * Latency and stream health over the game, as the Android app's: a panel top left, its rows in
- * two columns (the first filled top to bottom, then the second), a jewel in each graphed line's
- * colour beside its value, above the last minute's graph and the warning.
- */
-function StatsOverlay({ stats, graph }: StatsOverlayProps) {
-  const value = (item: StatItem) => (
-    <dd className="flex items-center justify-end gap-1 text-right whitespace-nowrap tabular-nums">
-      {GRAPH_KEY[item.label] && (
-        <span aria-hidden className="size-1.5 rounded-full" style={{ background: GRAPH_KEY[item.label] }} />
-      )}
-      {item.value}
-    </dd>
-  );
-  return (
-    <div className="pointer-events-none absolute top-4 left-4 w-max max-w-[calc(100%-2rem)] rounded-lg bg-black/70 px-2 py-1.5 font-mono text-[10px] leading-3">
-      <dl className="grid grid-cols-[auto_auto_auto_auto] gap-x-2">
-        {twoColumns(stats).map(([left, right]) => (
-          <div key={left.label} className="contents">
-            <dt className="text-slate-400">{left.label}</dt>
-            <div className="contents [&>dd]:pr-3.5">{value(left)}</div>
-            {right ? (
-              <>
-                <dt className="text-slate-400">{right.label}</dt>
-                {value(right)}
-              </>
-            ) : (
-              <div className="col-span-2" />
-            )}
-          </div>
-        ))}
-      </dl>
-      <LatencyGraph points={graph.points} capacity={60} max={graph.max} audioMax={graph.audioMax} />
-      <p className="mt-[3px] font-sans text-[9px] leading-[11px] text-slate-400">{STATS_WARNING}</p>
-    </div>
-  );
-}
-
 /** How long a notice of a change in quality stays at the top of the screen (Sovereign's 5 s). */
 const QUALITY_NOTICE_MS = 5000;
-
-/** Shown where stats are turned on and on the overlay: they cost a little every second. */
-const STATS_WARNING = "Showing stats can affect game performance.";
 
 /** Seconds without a new video frame, while playing, before it is reported as a stall. */
 const STALL_SECONDS = 3;

@@ -1,4 +1,9 @@
-// Latency and stream health from RTCPeerConnection.getStats(), sampled once a second.
+// Latency and stream health, sampled once a second whether or not the overlay is open (the
+// worker's stats need them). Only the receivers are asked, not the whole peer connection: the
+// video receiver's report holds its inbound-rtp and what that references (codec, transport, the
+// selected candidate pair and its two candidates), all the video numbers, the round trip and the
+// path need. Sound changes slowly and only shows in the overlay and the packets lost, so the
+// audio receiver is asked every fifth second, its last numbers kept in between.
 
 import { selectedPair } from "./connectionTest";
 import { clientPath, networkItems } from "./link";
@@ -22,7 +27,29 @@ export interface StatsSample {
   audioMs?: number;
 }
 
-type Sample = { t: number; video?: RTCInboundRtpStreamStats; audio?: RTCInboundRtpStreamStats };
+type Inbound = RTCInboundRtpStreamStats & Record<string, number>;
+
+/** What the sampler reads: the session's receivers and what it measured itself. */
+export type StatsSource = Pick<
+  Session,
+  "videoReceiver" | "audioReceiver" | "inputRtts" | "latency" | "pipeline" | "link"
+>;
+
+/** The audio receiver is asked once every this many samples. */
+export const AUDIO_EVERY = 5;
+
+/** Sound's numbers, as last worked out. */
+type Audio = { ms: number; targetMs: number; lost: number };
+const NO_AUDIO: Audio = { ms: NaN, targetMs: NaN, lost: 0 };
+
+/** The inbound-rtp stream of a receiver's report, if it has one yet. */
+const inbound = (report: RTCStatsReport): Inbound | undefined => {
+  let found: Inbound | undefined;
+  report.forEach((s) => {
+    if (s.type === "inbound-rtp") found = s;
+  });
+  return found;
+};
 
 const fmt = (x: number, unit = "", digits = 0) => (Number.isFinite(x) ? `${x.toFixed(digits)}${unit}` : "–");
 
@@ -34,21 +61,21 @@ function percentile(values: number[], p: number): number {
 }
 
 export class StatsSampler {
-  private last: Sample | null = null;
+  private last: { t: number; video?: Inbound } | null = null;
+  private ticks = 0;
+  private lastAudio: Inbound | undefined;
+  private audio: Audio = NO_AUDIO;
 
-  async sample(session: Session): Promise<StatsSample> {
-    const report = await session.pc.getStats();
-    const now: Sample = { t: performance.now() };
-    report.forEach((s) => {
-      if (s.type === "inbound-rtp" && s.kind === "video") now.video = s;
-      if (s.type === "inbound-rtp" && s.kind === "audio") now.audio = s;
-    });
+  async sample(session: StatsSource): Promise<StatsSample> {
+    const report = await session.videoReceiver.getStats();
+    if (this.ticks++ % AUDIO_EVERY === 0) await this.sampleAudio(session.audioReceiver);
+    const now = { t: performance.now(), video: inbound(report) };
     const chosen = selectedPair(report.values());
     const pair = chosen?.pair as RTCIceCandidatePairStats | undefined;
     const prev = this.last;
     this.last = now;
-    const v = now.video as (RTCInboundRtpStreamStats & Record<string, number>) | undefined;
-    const pv = prev?.video as (RTCInboundRtpStreamStats & Record<string, number>) | undefined;
+    const v = now.video;
+    const pv = prev?.video;
     const netRtt = pair?.currentRoundTripTime !== undefined ? pair.currentRoundTripTime * 1000 : NaN;
     const path = clientPath(chosen?.local);
     const network = networkItems(
@@ -68,20 +95,14 @@ export class StatsSampler {
     const jitterMs = emitted ? (delta("jitterBufferDelay") / emitted) * 1000 : NaN;
     const decoded = delta("framesDecoded");
     const decodeMs = decoded ? (delta("totalDecodeTime") / decoded) * 1000 : NaN;
-    // Sound's wait in its jitter buffer, and the wait it is aiming for, per sample emitted.
-    const a = now.audio as (RTCInboundRtpStreamStats & Record<string, number>) | undefined;
-    const pa = prev?.audio as (RTCInboundRtpStreamStats & Record<string, number>) | undefined;
-    const audioDelta = (key: string) => (a && pa ? (a[key] ?? 0) - (pa[key] ?? 0) : 0);
-    const audioEmitted = audioDelta("jitterBufferEmittedCount");
-    const audioMs = audioEmitted > 0 ? (audioDelta("jitterBufferDelay") / audioEmitted) * 1000 : NaN;
-    const audioTargetMs = audioEmitted > 0 ? (audioDelta("jitterBufferTargetDelay") / audioEmitted) * 1000 : NaN;
+    const { ms: audioMs, targetMs: audioTargetMs } = this.audio;
     const inputRtt = median(session.inputRtts);
     // Button to pixel, roughly: the input round trip (input reaches the core and the frame
     // comes back), plus half a frame of alignment, ~2 ms encode, jitter buffer, decode and
     // half a display refresh at 60 Hz.
     const estimate = inputRtt + 8 + 2 + (jitterMs || 0) + (decodeMs || 0) + 8;
     // WebRTC's counts are signed (duplicates can outnumber losses); the worker reads a count.
-    const lost = Math.max(0, v.packetsLost ?? 0) + Math.max(0, now.audio?.packetsLost ?? 0);
+    const lost = Math.max(0, v.packetsLost ?? 0) + this.audio.lost;
 
     const p95 = percentile(session.inputRtts, 95);
     const numbers: ClientStats = {
@@ -133,5 +154,40 @@ export class StatsSampler {
     if (session.pipeline) items.push(...pipelineItems(session.pipeline));
     items.push(...network);
     return { items, numbers, facts, audioMs };
+  }
+
+  /** Sound's wait in its jitter buffer, and the wait it aims for, per sample emitted since it was last asked. */
+  private async sampleAudio(receiver: RTCRtpReceiver) {
+    const a = inbound(await receiver.getStats());
+    const pa = this.lastAudio;
+    this.lastAudio = a;
+    if (!a) return;
+    const delta = (key: string) => (pa ? (a[key] ?? 0) - (pa[key] ?? 0) : 0);
+    const emitted = delta("jitterBufferEmittedCount");
+    this.audio = {
+      ms: emitted > 0 ? (delta("jitterBufferDelay") / emitted) * 1000 : NaN,
+      targetMs: emitted > 0 ? (delta("jitterBufferTargetDelay") / emitted) * 1000 : NaN,
+      lost: Math.max(0, a.packetsLost ?? 0),
+    };
+  }
+}
+
+/**
+ * Each sample to whatever shows it (the stats overlay), without going through the play page's
+ * state: a refresh once a second re-renders the overlay alone.
+ */
+export class StatsFeed {
+  private listeners = new Set<(sample: StatsSample) => void>();
+
+  publish(sample: StatsSample) {
+    for (const listener of this.listeners) listener(sample);
+  }
+
+  /** Calls `listener` with every sample from now on, until the returned function is called. */
+  subscribe(listener: (sample: StatsSample) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 }

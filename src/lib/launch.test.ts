@@ -1,48 +1,43 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   describeConnecting,
-  describeFirstPicture,
-  describeLink,
-  describeStart,
+  describeLoading,
   ForwardOnly,
   followStart,
   loadingBackground,
   newStartId,
   RECONNECT_REFILL_MS,
   reconnectsUsed,
+  type StartStatus,
+  startView,
 } from "./launch";
-import type { Link } from "./protocol";
+import { decodeControl, type Loading } from "./protocol";
 
-const status = (over: object) =>
-  ({ phase: "CONTENT", elapsedMs: 0, phaseMs: 0, ...over }) as Parameters<typeof describeStart>[0];
+const status = (over: Partial<StartStatus> = {}): StartStatus => ({
+  phase: "CONTENT",
+  fraction: 0.5,
+  label: "Loading the game",
+  detail: "32 of 64 MB · 5 s",
+  ...over,
+});
 
-describe("the loading bar", () => {
-  it("is exact when the total is known", () => {
-    const half = describeStart(status({ read: 32 * 1024 * 1024, total: 64 * 1024 * 1024, elapsedMs: 5000 }));
-    expect(half.label).toBe("Loading the game");
-    expect(half.detail).toBe("32 of 64 MB · 5 s");
-    expect(half.fraction).toBeCloseTo(0.18 + 0.67 / 2);
-  });
-
-  it("eases forward and counts bytes when the total is not known", () => {
-    const early = describeStart(status({ read: 3 * 1024 * 1024, phaseMs: 1000 }));
-    const later = describeStart(status({ read: 250 * 1024 * 1024, phaseMs: 30000 }));
-    expect(early.detail).toBe("3 MB read");
-    expect(later.detail).toBe("250 MB read");
-    expect(later.fraction).toBeGreaterThan(early.fraction);
-    expect(later.fraction).toBeLessThan(0.85);
-  });
-
-  it("names every phase and reports failure", () => {
-    expect(describeStart(status({ phase: "STOPPING" })).label).toBe("Saving your last game");
-    expect(describeStart(status({ phase: "CORE" })).fraction).toBeCloseTo(0.12);
-    // Ready leaves the bar's last stretch to checking the connection and the first picture.
-    expect(describeStart(status({ phase: "READY" })).fraction).toBe(0.85);
-    const failed = describeStart(status({ phase: "FAILED", error: "no core installed" }));
-    expect([failed.label, failed.detail]).toEqual(["Could not start", "no core installed"]);
+describe("the loading bar before the game is ready", () => {
+  it("shows the server's bar as it is, with no arithmetic of its own", () => {
+    // Every client shows the server's numbers and words (GAMEPLAY.md, "The loading bar"): a
+    // phase this client has never heard of (PATCH, once) still shows right.
+    expect(startView(status())).toEqual({ label: "Loading the game", detail: "32 of 64 MB · 5 s", fraction: 0.5 });
+    expect(startView(status({ phase: "PATCH", fraction: 0.2, label: "Applying the patch", detail: "" }))).toEqual({
+      label: "Applying the patch",
+      detail: "",
+      fraction: 0.2,
+    });
+    const failed = status({ phase: "FAILED", fraction: 0, label: "Could not start", detail: "no core installed" });
+    expect(startView(failed)).toEqual({ label: "Could not start", detail: "no core installed", fraction: 0 });
   });
 
   it("never moves backwards", () => {
+    // A stage can report less than the one before (the check starts again from ready's 0.85,
+    // under the client's connecting stretch): the bar holds rather than jumping back.
     const bar = new ForwardOnly();
     expect(bar.next(0.5)).toBe(0.5);
     expect(bar.next(0.3)).toBe(0.5);
@@ -54,66 +49,48 @@ describe("the loading bar", () => {
   });
 });
 
-describe("waiting for the first picture", () => {
-  it("counts the wait, and says how to leave a game that never draws", () => {
-    expect(describeFirstPicture(500)).toMatchObject({ label: "Starting the game", detail: "" });
-    expect(describeFirstPicture(6200).detail).toBe("6 s");
-    expect(describeFirstPicture(21_000).detail).toBe("21 s · still no picture: Escape opens the menu");
-  });
-
-  it("creeps the bar on from the check's end, never reaching full", () => {
-    // A BIOS can boot for seconds: a bar held flat looked stuck. Full is the picture itself.
-    expect(describeFirstPicture(0).fraction).toBeCloseTo(0.97);
-    expect(describeFirstPicture(8000).fraction).toBeGreaterThan(0.98);
-    expect(describeFirstPicture(600_000).fraction).toBeLessThanOrEqual(0.995);
-  });
-});
-
-describe("checking the connection", () => {
-  const link = (over: Partial<Link> = {}): Link => ({
-    state: "probing",
-    elapsedMs: 0,
-    budgetMs: 2000,
-    path: "",
-    estimateKbps: 0,
-    startKbps: 0,
-    rttMs: null,
-    stoppedBy: "",
-    ...over,
-  });
-
-  it("moves the bar from ready to almost full over the check's budget", () => {
-    // The worker sends no video while it checks: without this stage the bar would sit at
-    // "Ready" for up to two seconds with nothing said.
-    expect(describeLink(link()).fraction).toBeCloseTo(0.85);
-    expect(describeLink(link({ elapsedMs: 1000 })).fraction).toBeCloseTo(0.91);
-    expect(describeLink(link({ elapsedMs: 5000 })).fraction).toBeCloseTo(0.97);
-    expect(describeLink(link({ budgetMs: 0 })).fraction).toBeCloseTo(0.97);
-    expect(describeLink(link()).label).toBe("Checking your connection");
-  });
-
-  it("says it is connecting until the worker is reached", () => {
-    // Otherwise the screen read "Starting the game" for a second or two before it went back to
-    // checking the connection.
+describe("connecting, the client's own stretch", () => {
+  it("says it is connecting, or reconnecting, and the seconds after 3 s", () => {
     expect(describeConnecting(500)).toMatchObject({ label: "Connecting", detail: "" });
     expect(describeConnecting(4200).detail).toBe("4 s");
-    // The Android app's: the hint is the first picture's wait alone.
-    expect(describeConnecting(21_000).detail).toBe("21 s");
     expect(describeConnecting(500, 1).label).toBe("Reconnecting");
   });
 
-  it("creeps the bar while connecting, but never into the check's stretch", () => {
-    // The check starts again from 0.85; a bar past 0.88 would visibly jump back (ForwardOnly
-    // would hold it instead, and the check would look frozen).
+  it("eases from 0.85 towards 0.88, most of the way in 3 s, never arriving", () => {
+    // The spec's stretch: past 0.88 it would run into the worker's check, which starts at 0.85.
     expect(describeConnecting(0).fraction).toBeCloseTo(0.85);
-    expect(describeConnecting(3000).fraction).toBeGreaterThan(0.86);
+    expect(describeConnecting(3000).fraction).toBeGreaterThan(0.865);
     expect(describeConnecting(600_000).fraction).toBeLessThanOrEqual(0.88);
   });
+});
 
-  it("leaves where the player is to the network chip", () => {
-    // The chip in the corner says Home network or Remote; the bar's detail stays free for the wait.
-    expect(describeLink(link({ path: "lan" })).detail).toBe("");
-    expect(describeFirstPicture(4000).detail).toBe("4 s");
+describe("the bar once connected", () => {
+  const loading = (over: Partial<Loading> = {}): Loading => ({
+    stage: "booting",
+    fraction: 0.98,
+    label: "Starting the game",
+    detail: "4 s",
+    ...over,
+  });
+
+  it("shows the worker's loading message as it comes", () => {
+    // From the shared vector: what the worker sends is what the bar says.
+    const message = decodeControl(
+      '{"type":"loading","stage":"checking","fraction":0.91,"label":"Checking your connection","detail":""}',
+    );
+    expect(message?.type).toBe("loading");
+    const l = message?.type === "loading" ? message.loading : loading();
+    expect(describeLoading(l, 1000)).toEqual({ label: "Checking your connection", detail: "", fraction: 0.91 });
+    expect(describeLoading(loading(), 4000)).toEqual({ label: "Starting the game", detail: "4 s", fraction: 0.98 });
+  });
+
+  it("adds how to leave a game that never draws, after 20 s", () => {
+    expect(describeLoading(loading({ detail: "21 s" }), 21_000).detail).toBe(
+      "21 s · still no picture: Escape opens the menu",
+    );
+    expect(describeLoading(loading({ detail: "" }), 21_000).detail).toBe("still no picture: Escape opens the menu");
+    // Not while the connection is still being checked: there is no game to leave yet.
+    expect(describeLoading(loading({ stage: "checking", detail: "" }), 21_000).detail).toBe("");
   });
 });
 
@@ -152,11 +129,12 @@ describe("reconnectsUsed", () => {
 });
 
 describe("followStart", () => {
-  type Status = Parameters<typeof describeStart>[0] & { session?: { id: string } | null; iceServers?: string[] };
+  type Status = StartStatus & { session?: { id: string } | null; iceServers?: string[] };
   const at = (phase: Status["phase"], over: Partial<Status> = {}): Status => ({
     phase,
-    elapsedMs: 0,
-    phaseMs: 0,
+    fraction: 0,
+    label: "",
+    detail: "",
     ...over,
   });
   /** A request that was never answered (the network), and one the server answered with an error. */
@@ -196,7 +174,7 @@ describe("followStart", () => {
     const s = start(
       at("LAUNCHING", { iceServers: ["stun:x"] }),
       at("CORE"),
-      at("CONTENT", { read: 1, total: 2 }),
+      at("CONTENT", { fraction: 0.5 }),
       at("READY", { session: { id: "s1" } }),
     );
     await expect(s.run()).resolves.toEqual({ id: "s1" });

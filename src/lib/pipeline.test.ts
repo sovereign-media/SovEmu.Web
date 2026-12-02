@@ -69,29 +69,17 @@ describe("decoder", () => {
 });
 
 describe("quality notices", () => {
-  const at = (kbps: number, limitedBy = "") => pipeline({ video: { ...pipeline().video, kbps, limitedBy } });
-
-  it("says when the quality rises, and why it fell, as Sovereign words it", () => {
-    expect(qualityNotice(at(5000), at(8400))).toEqual({
-      line: "Connection improved. Playing at a higher quality.",
-      icon: "wifi-up",
-    });
-    expect(qualityNotice(at(5000), at(3300, "connection"))).toEqual({
-      line: "Slow connection. Playing at a lower quality.",
-      icon: "wifi-alert",
-    });
-    expect(qualityNotice(at(5000), at(800, "client"))).toEqual({
-      line: "This browser is falling behind. Playing at a lower quality.",
-      icon: "gauge",
-    });
-    // Up again after the device fell behind: the connection did not improve.
-    expect(qualityNotice(at(800, "client"), at(5000))).toEqual({ line: "Playing at a higher quality.", icon: "gauge" });
+  it("shows the worker's line with the icon its kind picks", () => {
+    // GAMEPLAY.md, section 5: a weak signal for a slow connection, a rising one for an improved
+    // one, a gauge for the device's own quality.
+    const line = "Slow connection. Playing at a lower quality.";
+    expect(qualityNotice({ kind: "slow_connection", line })).toEqual({ line, icon: "wifi-alert" });
+    expect(qualityNotice({ kind: "connection_improved", line: "up" }).icon).toBe("wifi-up");
+    expect(qualityNotice({ kind: "device_behind", line: "behind" }).icon).toBe("gauge");
+    expect(qualityNotice({ kind: "higher_quality", line: "higher" }).icon).toBe("gauge");
   });
 
-  it("says nothing of the first message, an unchanged one, or a server that does not tell", () => {
-    expect(qualityNotice(null, at(5000))).toBeNull();
-    expect(qualityNotice(at(5000), at(5000))).toBeNull();
-    expect(qualityNotice(at(0), at(5000))).toBeNull();
-    expect(qualityNotice(at(5000), at(0))).toBeNull();
+  it("still shows a notice of a kind from a newer worker", () => {
+    expect(qualityNotice({ kind: "something_new", line: "News." })).toEqual({ line: "News.", icon: "gauge" });
   });
 });

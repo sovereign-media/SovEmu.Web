@@ -261,8 +261,8 @@ export interface Pipeline {
     height: number;
     fps: number;
     /**
-     * The video bitrate as last told to the player, kbit/s: it moves in steps worth a notice,
-     * so a change from the one before is shown (`qualityNotice`). 0: unknown.
+     * The video bitrate as last told to the player, kbit/s (the worker sends a `notice` when
+     * it moves). 0: unknown.
      */
     kbps: number;
     /** What held it down when it last fell: `connection`, `client`, or empty. */
@@ -293,7 +293,33 @@ export interface Link {
 }
 
 /** A message from the worker on the control channel this client reads. */
-export type ControlOut = { type: "link"; link: Link } | { type: "pipeline"; pipeline: Pipeline };
+/**
+ * The loading bar from the connection check to the first picture (`loading`, SovEmu's
+ * docs/GAMEPLAY.md "The loading bar"): worked out by the worker, shown as it comes.
+ */
+export interface Loading {
+  /** `checking`, `booting`, `continuing` or `playing`; another from a newer worker as it came. */
+  stage: string;
+  /** 0 to 1 along the whole start. */
+  fraction: number;
+  label: string;
+  /** The seconds waited, or empty. */
+  detail: string;
+}
+
+/** A change of the stream's quality worth telling the player of (`notice`). */
+export interface Notice {
+  /** `slow_connection`, `device_behind`, `connection_improved` or `higher_quality`: picks the icon. */
+  kind: string;
+  /** What to show, as the worker words it. */
+  line: string;
+}
+
+export type ControlOut =
+  | { type: "link"; link: Link }
+  | { type: "pipeline"; pipeline: Pipeline }
+  | { type: "loading"; loading: Loading }
+  | { type: "notice"; notice: Notice };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -353,5 +379,17 @@ export function decodeControl(text: string): ControlOut | null {
   const message = json as Record<string, unknown>;
   if (message.type === "link") return { type: "link", link: toLink(message) };
   if (message.type === "pipeline") return { type: "pipeline", pipeline: toPipeline(message) };
+  if (message.type === "loading") {
+    const fraction = Math.max(0, Math.min(1, num(message.fraction)));
+    return {
+      type: "loading",
+      loading: { stage: str(message.stage), fraction, label: str(message.label), detail: str(message.detail) },
+    };
+  }
+  if (message.type === "notice") {
+    const line = str(message.line);
+    // A notice with nothing to say is not shown.
+    return line ? { type: "notice", notice: { kind: str(message.kind), line } } : null;
+  }
   return null;
 }

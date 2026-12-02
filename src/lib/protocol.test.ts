@@ -206,6 +206,30 @@ describe("the control channel, worker to client", () => {
     });
   });
 
+  it("reads the loading bar the worker works out", () => {
+    expect(decodeControl(vector("loading, booting"))).toEqual({
+      type: "loading",
+      loading: { stage: "booting", fraction: 0.98, label: "Starting the game", detail: "4 s" },
+    });
+    // A bar out of range is held to it rather than drawn past either end.
+    const wild = decodeControl('{"type":"loading","stage":"checking","fraction":1.7,"label":"x"}');
+    expect(wild?.type === "loading" && wild.loading).toEqual({
+      stage: "checking",
+      fraction: 1,
+      label: "x",
+      detail: "",
+    });
+  });
+
+  it("reads a notice as the worker words it", () => {
+    expect(decodeControl(vector("notice"))).toEqual({
+      type: "notice",
+      notice: { kind: "slow_connection", line: "Slow connection. Playing at a lower quality." },
+    });
+    // Nothing to show: not a notice.
+    expect(decodeControl('{"type":"notice","kind":"slow_connection"}')).toBeNull();
+  });
+
   it("ignores a type it does not know, and anything that is not a JSON object", () => {
     // A newer worker may say more: a client must carry on, not fail.
     const unknown = vector("unknown type");

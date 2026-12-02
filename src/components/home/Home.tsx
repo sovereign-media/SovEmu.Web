@@ -1,12 +1,11 @@
 // Home: a hero of featured games over rows (continue playing, systems, recently added, top rated), laid out
 // as Sovereign's home. A pad or the keyboard moves between rows (up/down) and along them
-// (left/right); A opens; X (or /) searches every system; Start rescans. A "Continue playing" card
-// opens a panel here (where the player left off, Continue, Game details), open while the URL
-// names its game (`?game=`). The hero's Details, Continue's Game details and every other game
-// card open the game's own panel (the system page's: saves, patches, favourite, collections),
-// here over Home (`?details=`): details never take the player away. Back from a game comes back
-// to whichever was open, and closing one gives the focus back to what opened it. System cards
-// still go to the system's page.
+// (left/right); A opens; X (or /) searches every system; Start rescans. The hero's Details and
+// every game card, Continue playing's too, open the game's panel (the system page's: Continue or
+// Play, saves, patches, favourite, collections) here over Home (`?details=`): details never take
+// the player away. Up and down (and the shoulders) scroll it. Back from a game comes back to it
+// open, and closing it gives the focus back to what opened it. System cards still go to the
+// system's page.
 
 import { useQuery } from "@tanstack/react-query";
 import { FolderHeart, Gamepad2, Heart, History, Sparkles, Star } from "lucide-react";
@@ -14,15 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AUTO_SLOT, api, type Collection, type Game, type HomeFeed, type SystemSummary } from "../../lib/api";
 import { invalidate, q } from "../../lib/data";
 import { go } from "../../lib/go";
-import {
-  type Focus,
-  homeGame,
-  moveFocus,
-  type ResumeButton,
-  type RowShape,
-  resumeNav,
-  startFocus,
-} from "../../lib/home";
+import { type Focus, homeGame, moveFocus, panelScroll, type RowShape, startFocus } from "../../lib/home";
 import { listenNav } from "../../lib/nav";
 import { GamePanel } from "../browse/GamePanel";
 import Shell from "../Shell";
@@ -30,7 +21,6 @@ import SideNav, { NAV_SPACE } from "../SideNav";
 import { Unreachable } from "../Unreachable";
 import { useToast } from "../ui/toast";
 import { usePanelInUrl } from "../useGameInUrl";
-import { ContinuePanel } from "./ContinuePanel";
 import { Hero } from "./Hero";
 import { GameCard, Row, SystemCard } from "./Row";
 
@@ -43,8 +33,8 @@ const TOP_RATED = 5;
 /** Each collection's row follows: the shared ones, then the user's own, each in name order. */
 const COLLECTIONS = 6;
 
-/** Home's two panels, as the URL names them: Continue's (`?game=`) and the details (`?details=`). */
-const PANELS = ["game", "details"] as const;
+/** Home's panel, as the URL names it: a game's details (`?details=`). */
+const PANELS = ["details"] as const;
 
 /** Plays a game as a panel says: from the auto save, from the start, or from one save slot. */
 const play = (g: Game, start: "continue" | "new" | number) => go(`/play/?game=${g.id}&start=${start}`);
@@ -72,14 +62,8 @@ function HomeScreen() {
   // Collections are extra: the screen shows without them.
   const error = (home.error ?? allSystems.error)?.message ?? null;
   const load = useCallback(() => invalidate(["home"], ["systems"], ["collections"]), []);
-  // The panel open over Home, as the URL names it: Continue's, or a game's details.
+  // The panel open over Home, as the URL names it: a game's details.
   const [panel, openPanel, closePanel] = usePanelInUrl(PANELS);
-  // The "Continue playing" game whose panel is open, and the panel's button under the pad.
-  const resumeId = panel?.key === "game" ? panel.id : null;
-  const resume = (resumeId !== null && feed?.recent.find((g) => g.id === resumeId)) || null;
-  const openResume = useCallback((id: number) => openPanel("game", id), [openPanel]);
-  const [resumeAt, setResumeAt] = useState<ResumeButton>("play");
-  useEffect(() => setResumeAt("play"), [resumeId]);
 
   // The game whose details are open. Held as it was opened, with the panel's own changes
   // (favourite, patch) applied, so a change that takes it out of its row (unfavouriting) does
@@ -97,7 +81,6 @@ function HomeScreen() {
     (g: Game, from: string) => {
       detailsFrom.current = from;
       setHeld(g);
-      // From Continue's panel this replaces it: Back closes the details onto Home.
       openPanel("details", g.id);
     },
     [openPanel],
@@ -123,12 +106,8 @@ function HomeScreen() {
     [feed, systems, collections],
   );
   // Start on the first row with something in it once the feed arrives.
-  // Coming back to an open Continue panel (Back from the game), its card has the focus.
   useEffect(() => {
-    if (!feed) return;
-    const start = startFocus(rows);
-    const i = resumeId === null ? -1 : feed.recent.findIndex((g) => g.id === resumeId);
-    setFocus(i < 0 ? start : { row: RECENT, cols: start.cols.map((c, r) => (r === RECENT ? i : c)) });
+    if (feed) setFocus(startFocus(rows));
   }, [feed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const heroIndex = focus.cols[HERO] ?? 0;
@@ -142,51 +121,39 @@ function HomeScreen() {
       if (!feed) return;
       const col = f.cols[f.row] ?? 0;
       if (f.row === HERO && feed.featured[col]) openDetails(feed.featured[col], HERO_DETAILS);
-      if (f.row === RECENT && feed.recent[col]) openResume(feed.recent[col].id);
       if (f.row === SYSTEMS && systems[col]) openSystem(systems[col]);
       const row =
-        f.row === ADDED
-          ? feed.added
-          : f.row === FAVOURITES
-            ? feed.favourites
-            : f.row === TOP_RATED
-              ? feed.topRated
-              : collections[f.row - COLLECTIONS]?.games;
+        f.row === RECENT
+          ? feed.recent
+          : f.row === ADDED
+            ? feed.added
+            : f.row === FAVOURITES
+              ? feed.favourites
+              : f.row === TOP_RATED
+                ? feed.topRated
+                : collections[f.row - COLLECTIONS]?.games;
       if (row?.[col]) openDetails(row[col], cardAt(f.row, col));
     },
-    [feed, systems, collections, openResume, openDetails],
+    [feed, systems, collections, openDetails],
   );
-  /** Continue's Game details: the game's own panel, in Continue's place; closing it comes back
-   *  to the Continue card. */
-  const resumeDetails = (g: Game) => {
-    const i = feed?.recent.findIndex((r) => r.id === g.id) ?? -1;
-    openDetails(g, cardAt(RECENT, Math.max(0, i)));
-  };
 
   // Pad and keyboard. The handler reads the latest state through a ref.
-  const latest = useRef({ focus, rows, accept, resume, resumeAt, closePanel, resumeDetails, details, slots });
-  latest.current = { focus, rows, accept, resume, resumeAt, closePanel, resumeDetails, details, slots };
+  const latest = useRef({ focus, rows, accept, details, slots });
+  latest.current = { focus, rows, accept, details, slots };
   const closeDetailsRef = useRef(closeDetails);
   closeDetailsRef.current = closeDetails;
   useEffect(() => {
     const nav = listenNav(async (action) => {
-      const { focus, rows, accept, resume, resumeAt, closePanel, resumeDetails, details, slots } = latest.current;
-      // A details panel, while open, has the pad to itself: A plays (as on a system page), B closes.
+      const { focus, rows, accept, details, slots } = latest.current;
+      // A details panel, while open, has the pad to itself: A plays (as on a system page), B
+      // closes, and up and down (the shoulders a page at a time) scroll it, so the description
+      // and the saves under its buttons can be read and the title brought back.
       if (details) {
         if (action === "back") return closeDetailsRef.current();
         if (action === "accept") return play(details, slots.some((s) => s.slot === AUTO_SLOT) ? "continue" : "new");
-        return;
-      }
-      // So does the Continue panel.
-      if (resume) {
-        const next = resumeNav(resumeAt, action);
-        if (next === "close") return closePanel();
-        if (next && "at" in next) {
-          setNavigating(true);
-          return setResumeAt(next.at);
-        }
-        if (next?.press === "play") return play(resume, resume.autoSave ? "continue" : "new");
-        if (next?.press === "details") return resumeDetails(resume);
+        const list = document.querySelector<HTMLElement>("[data-panel-list]");
+        const by = list && panelScroll(action, list.clientHeight);
+        if (list && by) list.scrollBy({ top: by, behavior: "smooth" });
         return;
       }
       if (action === "accept") return accept(focus);
@@ -254,7 +221,7 @@ function HomeScreen() {
                 color={colorOf(g.system)}
                 short={shortOf(g.system)}
                 systemName={nameOf(g.system)}
-                onOpen={() => openResume(g.id)}
+                onOpen={() => openDetails(g, cardAt(RECENT, i))}
               />
             ))}
           </Row>
@@ -342,16 +309,6 @@ function HomeScreen() {
           </Row>
         ))}
       </div>
-      <ContinuePanel
-        game={resume}
-        colorOf={colorOf}
-        shortOf={shortOf}
-        nameOf={nameOf}
-        focused={navigating ? resumeAt : null}
-        onClose={closePanel}
-        onPlay={(start) => resume && play(resume, start)}
-        onDetails={() => resume && resumeDetails(resume)}
-      />
       {detailsSystem && (
         <GamePanel
           game={details}

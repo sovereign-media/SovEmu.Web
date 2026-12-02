@@ -1,8 +1,8 @@
 // A screen's side panel, open on a game named in its URL (`?game=`): opening it pushes a history
 // entry, so the browser's Back closes it, and coming back to the screen (Back from a game) finds
-// it open again. A screen with more than one kind of panel (Home: Continue's `?game=` and the
-// details' `?details=`) names them all, and the URL holds one at a time: going from one to
-// another replaces the entry, so Back closes the second rather than reopening the first.
+// it open again. Home's is the details' `?details=`. A screen with more than one kind of panel
+// names them all, and the URL holds one at a time: going from one to another replaces the entry,
+// so Back closes the second rather than reopening the first.
 //
 // The URL changes through the router with `resetScroll: false`: the router sees every history
 // change, and would otherwise take this one for a new page and scroll the grid back to the top.

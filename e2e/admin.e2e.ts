@@ -40,7 +40,7 @@ test("the Sessions page says when nothing is being played", async ({ page }) => 
 test("a game the server will not start is listed under the Sessions page's failures", async ({ page }) => {
   // The e2e server has no cores, so a start is refused before any emulator runs.
   const started = page.waitForResponse(
-    (r) => r.url().endsWith("/graphql") && (r.request().postData() ?? "").includes("startSession"),
+    (r) => r.url().endsWith("/graphql") && (r.request().postData() ?? "").includes("beginSession"),
   );
   await page.goto("/play/?game=1");
   await started;

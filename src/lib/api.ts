@@ -18,6 +18,7 @@ import {
   AttentionCountsQuery,
   BackgroundQuery,
   BackupsQuery,
+  BeginSessionMutation,
   BiosDirQuery,
   BiosQuery,
   ChangeEmulatorSettingsMutation,
@@ -96,7 +97,6 @@ import {
   SignInsQuery,
   SignOutEverywhereMutation,
   StartProgressQuery as StartProgressDocument,
-  StartSessionMutation,
   StopSessionMutation,
   StorageQuery,
   StreamingQuery,
@@ -403,10 +403,12 @@ export const api = {
   /** Admin: the host, and the container's latest CPU and memory use. */
   serverResources: async () => (await request(ServerResourcesQuery)).serverResources,
   resourceHistory: async (range: ResourceRange) => (await request(ResourceHistoryQuery, { range })).resourceHistory,
-  /** `startId` lets `startProgress` follow the start while this waits for it. */
-  /** Starts a game; `slot` continues from that save, loaded as the game starts. */
-  startSession: async (gameId: number, startId?: string, slot?: number | null) =>
-    (await request(StartSessionMutation, { gameId, startId: startId ?? null, slot: slot ?? null })).startSession,
+  /**
+   * Starts a game and answers at once with its first status: follow it with `startProgress`
+   * (`followStart` in launch.ts). `slot` continues from that save, loaded as the game starts.
+   */
+  beginSession: async (gameId: number, startId: string, slot?: number | null) =>
+    (await request(BeginSessionMutation, { gameId, startId, slot: slot ?? null })).beginSession,
   startProgress: async (startId: string) => (await request(StartProgressDocument, { startId })).startProgress,
   /**
    * The worker's answer (SDP) to a WebRTC offer for the session; `client` names this browser and

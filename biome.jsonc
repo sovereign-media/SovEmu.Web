@@ -4,9 +4,18 @@
   // format` rewrites. Generated code (src/graphql) and the build are left alone.
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    // The schema is a copy of the server's (`npm run schema:sync`), kept byte for byte. The prose
-    // (README, rules) and the workflows are written by hand, as SovEmu's are: only code is Biome's.
-    "includes": ["**", "!src/graphql-env.d.ts", "!dist", "!schema.graphql", "!**/*.md", "!**/*.yml"]
+    // The schema and the wire vectors are copies of the server's (`npm run schema:sync`;
+    // SovEmu.Protocol's `vectors.json`), kept byte for byte. The prose (README, rules) and the
+    // workflows are written by hand, as SovEmu's are: only code is Biome's.
+    "includes": [
+      "**",
+      "!src/graphql-env.d.ts",
+      "!dist",
+      "!schema.graphql",
+      "!src/lib/protocol-vectors.json",
+      "!**/*.md",
+      "!**/*.yml"
+    ]
   },
   "formatter": {
     "enabled": true,

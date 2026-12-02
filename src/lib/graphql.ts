@@ -34,10 +34,18 @@ export class ApiError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** The server answered with this error; false when no GraphQL answer came at all. */
+    readonly answered = true,
   ) {
     super(message);
   }
 }
+
+/**
+ * Whether a request failed without the server answering it (the network, a proxy's error
+ * page): worth asking again, unlike an error the server gave.
+ */
+export const unanswered = (e: unknown): boolean => !(e instanceof ApiError) || !e.answered;
 
 interface GraphQLResponse<T> {
   data?: T | null;
@@ -80,7 +88,7 @@ async function send<TData>(json: string, token: string | null): Promise<GraphQLR
   try {
     return await res.json();
   } catch {
-    throw new ApiError("INTERNAL", res.statusText || "the server did not answer");
+    throw new ApiError("INTERNAL", res.statusText || "the server did not answer", false);
   }
 }
 

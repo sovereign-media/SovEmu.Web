@@ -20,8 +20,10 @@ is the whole rule. A change to any of them is a pull request in SovEmu and one i
   checkout this one sits in, or SovEmu's `main`) and regenerates `src/graphql-env.d.ts`; commit
   both, never edit either by hand. The build fails on an operation the schema does not have.
   The server merges a schema change first; the client's pull request follows it.
-- **The input wire format**, `src/lib/protocol.ts`: tested against the same byte vectors as the
-  server's `SovEmu.Protocol/src/input.rs` and the apps'.
+- **The gameplay contract**, SovEmu's `docs/GAMEPLAY.md`: starting a game, connecting, and the
+  `input` and `control` channels' messages in `src/lib/protocol.ts`, tested against
+  `src/lib/protocol-vectors.json`, a byte-for-byte copy of SovEmu's `SovEmu.Protocol/vectors.json`
+  (which the server's and the apps' tests read too).
 - **Controllers**, `src/lib/controllers.ts`: SovEmu's `docs/CONTROLLERS.md` describes them once.
 - **Display filters**, `src/lib/filter.ts`: SovEmu's `docs/DISPLAY_FILTERS.md` describes them,
   and `src/lib/display-filters.glsl` is a byte-for-byte copy of its `docs/display-filters.glsl`.

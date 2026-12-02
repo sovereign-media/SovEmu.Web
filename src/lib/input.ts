@@ -59,6 +59,11 @@ export interface InputReading {
   hotkeys: Hotkeys;
   /** Sticks and triggers per port, as long as `ports`. */
   analog: Analog[];
+  /**
+   * When the newest input event happened, on `performance.now()`'s clock (a key's `timeStamp`,
+   * a gamepad's `timestamp`, a touch as it came); 0 before any. The state's time on the wire.
+   */
+  eventAt: number;
 }
 
 /** A connected input device, for the controls menu. */
@@ -108,6 +113,8 @@ export class InputState {
   private tapped = 0;
   /** A key that plays the game has been pressed: there is a keyboard to play with. */
   keyboardUsed = false;
+  /** When the newest key or touch came (`InputReading.eventAt`). */
+  private keyAt = 0;
 
   /** Removes the listeners: the player screen is gone, but the page (and window) stay. */
   private listening = new AbortController();
@@ -187,6 +194,7 @@ export class InputState {
     const relevant = e.code in this.mapping(KEYBOARD) || e.code === FAST_FORWARD_KEY || e.code === REWIND_KEY;
     if (!relevant) return;
     this.keyboardUsed = true;
+    this.keyAt = Math.max(this.keyAt, e.timeStamp);
     if (down) this.held.add(e.code);
     else this.held.delete(e.code);
     e.preventDefault();
@@ -195,6 +203,7 @@ export class InputState {
   /** An on-screen button pressed (true) or let go, for player 1. */
   touch(button: ButtonName, down: boolean) {
     this.touched = down ? this.touched | bit(button) : this.touched & ~bit(button);
+    this.keyAt = performance.now();
     if (down) this.tapped |= bit(button);
   }
 
@@ -216,7 +225,9 @@ export class InputState {
     this.tapped = 0;
 
     const analogSet = new Set<number>();
+    let eventAt = this.keyAt;
     for (const pad of this.pads()) {
+      eventAt = Math.max(eventAt, pad.timestamp ?? 0);
       const port = this.players.join(`pad:${pad.index}`);
       const pressed = (i: number) => !!pad.buttons[i]?.pressed;
       const read = readHotkeys(padState(pressed, this.mapping(this.identify(pad.id).id)));
@@ -251,7 +262,7 @@ export class InputState {
       ports[port] |= state;
       used = Math.max(used, port);
     }
-    return { ports: ports.slice(0, used + 1), hotkeys, analog: analog.slice(0, used + 1) };
+    return { ports: ports.slice(0, used + 1), hotkeys, analog: analog.slice(0, used + 1), eventAt };
   }
 }
 

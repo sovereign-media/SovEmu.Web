@@ -30,8 +30,8 @@ import { invalidate, q, queryClient } from "../../lib/data";
 import { type Decoration, parseAspect, shouldFrame, windowInsets } from "../../lib/decoration";
 import { FILTERS, type FilterMode, filterLabel, systemFilter, VideoFilter, withFilter } from "../../lib/filter";
 import { goBack } from "../../lib/go";
+import { unanswered } from "../../lib/graphql";
 import { InputState, touchControlsWanted } from "../../lib/input";
-import { LatencyHistory, type LatencyPoint, twoColumns } from "../../lib/latency";
 import {
   CONNECT_TIMEOUT_MS,
   DISCONNECTED_GRACE_MS,
@@ -41,6 +41,7 @@ import {
   describeLink,
   describeStart,
   ForwardOnly,
+  followStart,
   loadingBackground,
   newStartId,
   RECONNECT_ATTEMPTS,
@@ -52,8 +53,8 @@ import { type Menu, type MenuItem, MenuStack } from "../../lib/menu";
 import { listenNav } from "../../lib/nav";
 import type { QualityNotice } from "../../lib/pipeline";
 import type { ButtonName, Link } from "../../lib/protocol";
-import { Session } from "../../lib/session";
-import { type StatItem, StatsSampler } from "../../lib/stats";
+import { rtcIceServers, Session } from "../../lib/session";
+import { StatsFeed, StatsSampler } from "../../lib/stats";
 import { ago } from "../../lib/time";
 import Shell from "../Shell";
 import { cn } from "../ui/cn";
@@ -63,9 +64,9 @@ import { CheatsPage } from "./CheatsPage";
 import { ControllersPage } from "./ControllersPage";
 import { FilterPreview, pictureSize } from "./FilterPreview";
 import { GameOverlay, releaseYear } from "./GameOverlay";
-import { GRAPH_KEY, LatencyGraph } from "./LatencyGraph";
 import { type LoadingProgress, LoadingScreen, type StartChoice } from "./LoadingScreen";
 import { QualityChip } from "./QualityChip";
+import { STATS_WARNING, StatsOverlay } from "./StatsOverlay";
 import { TouchController } from "./TouchController";
 import { usePadFocus } from "./usePadFocus";
 
@@ -153,15 +154,12 @@ function Player() {
   const screen = useScreen();
   /** How the picture is drawn: through the canvas (a filter), else the video element, sharp or not. */
   const [drawn, setDrawn] = useState({ canvas: false, pixelated: true });
-  const [stats, setStats] = useState<StatItem[] | null>(() => (statsWanted() ? [] : null));
+  /** Whether the stats overlay is up: it samples nothing itself, and re-renders alone (`StatsFeed`). */
+  const [statsShown, setStatsShown] = useState(statsWanted);
+  const statsFeed = useRef<StatsFeed | null>(null);
+  statsFeed.current ??= new StatsFeed();
   /** The worker changed the stream's quality: the notice at the top of the screen, for a moment. */
   const [quality, setQuality] = useState<QualityNotice | null>(null);
-  // The graph's last minute, a copy of `history`'s points per sample so React redraws it.
-  const [graph, setGraph] = useState<{ points: LatencyPoint[]; max: number; audioMax: number | null }>({
-    points: [],
-    max: 50,
-    audioMax: null,
-  });
   /** Continue or Start over, asked on the loading screen when there is an auto save. */
   const [choice, setChoice] = useState<StartChoice | null>(null);
   /** Cheats (in the menu's panel) or Controllers (over the game), while which the stack ignores the pad. */
@@ -178,11 +176,15 @@ function Player() {
 
   useEffect(() => {
     const stack = menus.current!;
+    const feed = statsFeed.current!;
     let info: SessionInfo | null = null;
     let session: Session | null = null;
+    /** The first connection, made ready while the game loads, until it is sent (`connect`). */
+    let prepared: Session | null = null;
+    /** This game's ICE servers, from the start's first answer: every connection to it uses them. */
+    let iceServers: RTCIceServer[] | null = null;
     let statsOn = statsWanted();
     let qualityTimer = 0;
-    let polling = true;
     let everConnected = false;
     let lastFrames = 0;
     let stalledFor = 0;
@@ -206,7 +208,6 @@ function Player() {
     }
     touchscreen.addEventListener("change", wantTouch, { signal: watching.signal });
     const sampler = new StatsSampler();
-    const history = new LatencyHistory();
     const filter = new VideoFilter(video.current!, canvas.current!);
     /** The filter for this game's system (docs/DISPLAY_FILTERS.md), the user's, kept on the server. */
     let filterMode: FilterMode = "SHARP";
@@ -232,12 +233,11 @@ function Player() {
     let cleanup = () => {};
 
     void (async () => {
-      const [game, systems, initialSlots, iceServers] = await Promise.all([
+      const [game, systems, initialSlots] = await Promise.all([
         // Through the cache: coming from the games screen, most of this is already known.
         queryClient.fetchQuery(q.game(gameId)),
         queryClient.fetchQuery(q.systems()),
         api.saves(gameId),
-        queryClient.fetchQuery(q.iceServers()),
       ]);
       if (stopped) return;
       // The mappings in force on this system (the controllers page edits them), and its filter.
@@ -266,14 +266,6 @@ function Player() {
           failed: p.phase === "FAILED",
         });
       };
-      void (async () => {
-        while (polling) {
-          const p = await api.startProgress(startId).catch(() => null);
-          if (!polling) break;
-          if (p) showProgress(p);
-          await new Promise((r) => setTimeout(r, 250));
-        }
-      })();
       // Chosen already on the game list (?start=continue, ?start=new, or a slot from the game
       // panel's saves, ?start=2): the question is skipped, and a save to continue from is loaded
       // by the start itself rather than by a request of its own once it is ready.
@@ -282,9 +274,26 @@ function Player() {
       const hasSlot = (n: number) => initialSlots.some((s) => s.slot === n);
       let startedFrom =
         slot !== null && hasSlot(slot) ? slot : chosen === "continue" && hasSlot(AUTO_SLOT) ? AUTO_SLOT : null;
-      const starting = api.startSession(gameId, startId, startedFrom).then((s) => {
-        polling = false;
-        showProgress({ phase: "READY", elapsedMs: 0, phaseMs: 0 });
+      // The start answers at once and is followed to the end even if the player leaves
+      // meanwhile, so that its session can be stopped. Its first answer carries this game's ICE
+      // servers: the connection is made ready (the offer, its candidates gathered) while the
+      // game loads, and sent once it is ready.
+      const starting = followStart({
+        begin: () => api.beginSession(gameId, startId, startedFrom),
+        progress: () => api.startProgress(startId),
+        onStatus: (p) => {
+          if (stopped) return;
+          showProgress(p);
+          if (!iceServers) {
+            iceServers = rtcIceServers(p.iceServers);
+            prepared = new Session(video.current!, input, {}, { iceServers });
+            prepared.prepare().catch(() => {
+              /* `connect` meets the same failure, and reconnects */
+            });
+          }
+        },
+        unanswered,
+      }).then((s) => {
         // The bar stays for the last stretch: the game's first picture (`begin`).
         info = s;
         // The player left while the game was loading: it is not wanted any more.
@@ -294,7 +303,8 @@ function Player() {
         return s;
       });
       starting.catch((e) => {
-        polling = false;
+        prepared?.close();
+        prepared = null;
         showProgress({ phase: "FAILED", elapsedMs: 0, phaseMs: 0, error: (e as Error).message });
         setProgress((p) => p && { ...p, percent: 0 });
       });
@@ -320,9 +330,8 @@ function Player() {
         // The splash stays until the game has drawn: a console's BIOS can boot for seconds, and
         // a save is only loaded once the game is up. The bar counts the wait meanwhile.
         let waitingFrom = performance.now();
-        // The worker checks the connection before it sends a picture (`0x83`, #243): the bar
-        // follows the check, then the wait for the first picture. An older worker sends none,
-        // and its picture comes at once.
+        // The worker checks the connection before it sends a picture (`link`, #243): the bar
+        // follows the check, then the wait for the first picture.
         let link: Link | null = null;
         // Reconnects in a row: a failed connection is made again (`RECONNECT_ATTEMPTS`), and one
         // that stayed up earns them back (`reconnectsUsed`).
@@ -391,49 +400,49 @@ function Player() {
           link = null;
           connectedAt = null;
           waitingFrom = performance.now();
-          const current: Session = new Session(
-            async (sdp) => api.answer(s.id, sdp, clientName(), await clientCapabilities()),
-            v,
-            input,
-            {
-              onState: (state) => {
-                if (session !== current) return; // a connection already replaced
-                if (state === "failed" || state === "disconnected") {
-                  const lost = everConnected ? "CONNECTION_LOST" : "CONNECTION_FAILED";
-                  reportClientEvent(lost, `WebRTC ${state}`, s.id);
-                }
-                if (state === "connected") {
-                  window.clearTimeout(watchdog);
-                  everConnected = true;
-                  connectedAt ??= performance.now();
-                  filter.start();
-                  if (!pictured) showWaiting();
-                }
-                // Disconnected often recovers by itself; failed never does.
-                if (state === "disconnected") arm(DISCONNECTED_GRACE_MS);
-                if (state === "failed") reconnect();
-              },
-              onLink: (l) => {
-                if (session !== current) return;
-                link = l;
-                setNetwork(networkLabel(l.path));
+          // The first connection was made ready while the game loaded; a reconnect is a new
+          // one with the same ICE servers.
+          const current: Session = prepared ?? new Session(v, input, {}, { iceServers: iceServers ?? [] });
+          prepared = null;
+          current.events = {
+            onState: (state) => {
+              if (session !== current) return; // a connection already replaced
+              if (state === "failed" || state === "disconnected") {
+                const lost = everConnected ? "CONNECTION_LOST" : "CONNECTION_FAILED";
+                reportClientEvent(lost, `WebRTC ${state}`, s.id);
+              }
+              if (state === "connected") {
+                window.clearTimeout(watchdog);
+                everConnected = true;
+                connectedAt ??= performance.now();
+                filter.start();
                 if (!pictured) showWaiting();
-              },
-              onQuality: (notice) => {
-                setQuality(notice);
-                window.clearTimeout(qualityTimer);
-                qualityTimer = window.setTimeout(() => setQuality(null), QUALITY_NOTICE_MS);
-              },
+              }
+              // Disconnected often recovers by itself; failed never does.
+              if (state === "disconnected") arm(DISCONNECTED_GRACE_MS);
+              if (state === "failed") reconnect();
             },
-            { iceServers },
-          );
+            onLink: (l) => {
+              if (session !== current) return;
+              link = l;
+              setNetwork(networkLabel(l.path));
+              if (!pictured) showWaiting();
+            },
+            onQuality: (notice) => {
+              setQuality(notice);
+              window.clearTimeout(qualityTimer);
+              qualityTimer = window.setTimeout(() => setQuality(null), QUALITY_NOTICE_MS);
+            },
+          };
           session = current;
           arm(CONNECT_TIMEOUT_MS);
-          current.connect().catch((e) => {
-            if (session !== current) return;
-            reportClientEvent("CONNECTION_FAILED", `offer: ${(e as Error).message}`, s.id);
-            reconnect();
-          });
+          current
+            .connect(async (sdp) => api.answer(s.id, sdp, clientName(), await clientCapabilities()))
+            .catch((e) => {
+              if (session !== current) return;
+              reportClientEvent("CONNECTION_FAILED", `offer: ${(e as Error).message}`, s.id);
+              reconnect();
+            });
         };
         setPlaying(true);
         connect();
@@ -617,8 +626,7 @@ function Player() {
             run: () => {
               statsOn = !statsOn;
               localStorage.setItem(STATS_KEY, statsOn ? "1" : "0");
-              if (!statsOn) history.clear();
-              setStats(statsOn ? [] : null);
+              setStatsShown(statsOn);
               stack.replace(gameMenu());
             },
           },
@@ -702,16 +710,10 @@ function Player() {
           }
           // Sampled whether or not the overlay is open: the worker adapts the video bitrate to
           // how this client keeps up, and logs its view beside its own health lines.
-          const { items, numbers, audioMs } = await sampler.sample(session);
-          session.sendStats({ ...numbers, client: clientName() });
-          if (!statsOn) return;
-          setStats(items);
-          history.push({
-            measured: numbers.input_to_frame_ms ?? NaN,
-            estimate: numbers.estimate_ms ?? NaN,
-            audio: audioMs ?? NaN,
-          });
-          setGraph({ points: [...history.points], max: history.scaleMax, audioMax: history.audioScaleMax });
+          const sample = await sampler.sample(session);
+          session.sendStats(sample.numbers);
+          session.setFacts(sample.facts);
+          feed.publish(sample);
         }, 1000),
       );
 
@@ -740,11 +742,11 @@ function Player() {
     // listeners, and the server's session, which writes the auto save.
     return () => {
       stopped = true;
-      polling = false;
       timers.forEach(clearTimeout);
       clearTimeout(qualityTimer);
       cleanup();
       session?.close();
+      prepared?.close();
       filter.stop();
       watching.abort();
       input.dispose();
@@ -862,7 +864,7 @@ function Player() {
 
       {quality && <QualityChip notice={quality} />}
 
-      {stats && <StatsOverlay stats={stats} graph={graph} />}
+      {statsShown && <StatsOverlay feed={statsFeed.current} />}
     </main>
   );
 }
@@ -968,54 +970,8 @@ function MenuRow({ item, on, onPick }: MenuRowProps) {
   );
 }
 
-type StatsOverlayProps = {
-  stats: StatItem[];
-  graph: { points: LatencyPoint[]; max: number; audioMax: number | null };
-};
-
-/**
- * Latency and stream health over the game, as the Android app's: a panel top left, its rows in
- * two columns (the first filled top to bottom, then the second), a jewel in each graphed line's
- * colour beside its value, above the last minute's graph and the warning.
- */
-function StatsOverlay({ stats, graph }: StatsOverlayProps) {
-  const value = (item: StatItem) => (
-    <dd className="flex items-center justify-end gap-1 text-right whitespace-nowrap tabular-nums">
-      {GRAPH_KEY[item.label] && (
-        <span aria-hidden className="size-1.5 rounded-full" style={{ background: GRAPH_KEY[item.label] }} />
-      )}
-      {item.value}
-    </dd>
-  );
-  return (
-    <div className="pointer-events-none absolute top-4 left-4 w-max max-w-[calc(100%-2rem)] rounded-lg bg-black/70 px-2 py-1.5 font-mono text-[10px] leading-3">
-      <dl className="grid grid-cols-[auto_auto_auto_auto] gap-x-2">
-        {twoColumns(stats).map(([left, right]) => (
-          <div key={left.label} className="contents">
-            <dt className="text-slate-400">{left.label}</dt>
-            <div className="contents [&>dd]:pr-3.5">{value(left)}</div>
-            {right ? (
-              <>
-                <dt className="text-slate-400">{right.label}</dt>
-                {value(right)}
-              </>
-            ) : (
-              <div className="col-span-2" />
-            )}
-          </div>
-        ))}
-      </dl>
-      <LatencyGraph points={graph.points} capacity={60} max={graph.max} audioMax={graph.audioMax} />
-      <p className="mt-[3px] font-sans text-[9px] leading-[11px] text-slate-400">{STATS_WARNING}</p>
-    </div>
-  );
-}
-
 /** How long a notice of a change in quality stays at the top of the screen (Sovereign's 5 s). */
 const QUALITY_NOTICE_MS = 5000;
-
-/** Shown where stats are turned on and on the overlay: they cost a little every second. */
-const STATS_WARNING = "Showing stats can affect game performance.";
 
 /** Seconds without a new video frame, while playing, before it is reported as a stall. */
 const STALL_SECONDS = 3;

@@ -19,7 +19,6 @@ const pipeline = (over: Partial<Pipeline> = {}): Pipeline => ({
   },
   audio: { codec: "opus", sourceHz: 32040.5, kbps: 128 },
   runAhead: 1,
-  link: null,
   ...over,
 });
 

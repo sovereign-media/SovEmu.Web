@@ -803,29 +803,51 @@ export const ResetControllerMappingMutation = graphql(`
   }
 `);
 
-export const StartSessionMutation = graphql(
+export const StartFields = graphql(
   `
-  mutation StartSession($gameId: Int!, $startId: String, $slot: Int) {
-    startSession(gameId: $gameId, startId: $startId, slot: $slot) {
+  fragment StartFields on StartStatus {
+    phase
+    read
+    total
+    elapsedMs
+    phaseMs
+    error
+    session {
       ...SessionFields
+    }
+    # This game's, in beginSession's answer; in every poll too, for a start whose
+    # beginSession answer was lost.
+    iceServers {
+      urls
+      username
+      credential
     }
   }
 `,
   [SessionFields],
 );
 
-export const StartProgressQuery = graphql(`
-  query StartProgress($startId: String!) {
-    startProgress(startId: $startId) {
-      phase
-      read
-      total
-      elapsedMs
-      phaseMs
-      error
+export const BeginSessionMutation = graphql(
+  `
+  mutation BeginSession($gameId: Int!, $startId: String!, $slot: Int) {
+    beginSession(gameId: $gameId, startId: $startId, slot: $slot) {
+      ...StartFields
     }
   }
-`);
+`,
+  [StartFields],
+);
+
+export const StartProgressQuery = graphql(
+  `
+  query StartProgress($startId: String!) {
+    startProgress(startId: $startId) {
+      ...StartFields
+    }
+  }
+`,
+  [StartFields],
+);
 
 export const SessionOfferMutation = graphql(`
   mutation SessionOffer($id: ID!, $sdp: String!, $client: String, $capabilities: ClientCapabilitiesInput) {

@@ -1,33 +1,47 @@
-// One WebRTC connection to a game session: receive-only video and audio, plus the unordered,
-// no-retransmit input channel. Signalling is one exchange of the complete offer (non-trickle) for
-// the worker's answer: the `sessionOffer` mutation, passed in as `signal`.
+// One WebRTC connection to a game session, as SovEmu's docs/GAMEPLAY.md describes it: receive-only
+// video and audio, the unordered, no-retransmit `input` channel (the controller state and its
+// acks) and the ordered, reliable `control` channel (pause, facts and stats out; the link check
+// and the pipeline in). Signalling is one exchange of the complete offer (non-trickle) for the
+// worker's answer: the `sessionOffer` mutation, passed to `connect` as `signal`. The offer is
+// made and its candidates gathered (`prepare`) while the game still loads.
 
-import type { InputState } from "./input";
+import type { InputReading, InputState } from "./input";
 import { LatencyMeter } from "./latency";
-import { supersedes } from "./link";
 import { type QualityNotice, qualityNotice } from "./pipeline";
 import {
   type Analog,
   analogEqual,
   CENTRED,
+  type ClientFacts,
   type ClientStats,
+  CONTROL_CHANNEL,
   decodeAck,
-  decodeLink,
-  decodePipeline,
-  encodeAnalog,
-  encodeHotkeys,
-  encodeInput,
+  decodeControl,
+  encodeControllerState,
+  encodeFacts,
+  encodePause,
   encodeStats,
-  hotkeyBits,
   INPUT_CHANNEL,
   type Link,
   type Pipeline,
 } from "./protocol";
 import { startTicker } from "./ticker";
 
-/** Send at least this often even when nothing changed: the channel drops lost packets. */
-const HEARTBEAT_MS = 100;
+/** Send the state at least this often even when nothing changed: the channel drops lost packets. */
+export const HEARTBEAT_MS = 100;
+/** A change goes {@link RESENDS} more times, this far apart, with the same `seq`. */
+export const RESEND_MS = 16;
+const RESENDS = 2;
+/** An input event older than this is not the state's time: the send is. */
+const EVENT_AGE_MS = 100;
+/** Input round trips this long or longer are not measurements (a clock jump, a tab asleep). */
+const MAX_INPUT_RTT_MS = 10_000;
+/** Input round trips kept. */
+const INPUT_RTTS = 60;
 const ICE_GATHER_TIMEOUT_MS = 1500;
+
+/** The low 32 bits of a millisecond time, as the wire carries it. */
+const ms32 = (ms: number) => Math.floor(ms) >>> 0;
 
 /**
  * Resolves once `pc` has gathered its ICE candidates (or after a moment, with what it has): the
@@ -43,70 +57,193 @@ export function iceGathered(pc: RTCPeerConnection): Promise<void> {
   });
 }
 
+/** An ICE server as the API gives it (`GameSession.iceServers`). */
+export interface ApiIceServer {
+  urls: readonly string[];
+  username?: string | null;
+  credential?: string | null;
+}
+
+/** The API's ICE servers as `RTCIceServer`s: a missing username or credential is left out, not `"null"`. */
+export function rtcIceServers(servers: readonly ApiIceServer[]): RTCIceServer[] {
+  return servers.map((s) => ({
+    urls: [...s.urls],
+    ...(s.username != null && { username: s.username }),
+    ...(s.credential != null && { credential: s.credential }),
+  }));
+}
+
+/**
+ * The input round trip an ack measures, in ms: from the state's `clientTimeMs` to `now`, modulo
+ * 2³². Null for one of {@link MAX_INPUT_RTT_MS} or more, which is no measurement.
+ */
+export function inputRoundTrip(now: number, clientTimeMs: number): number | null {
+  const age = (ms32(now) - clientTimeMs) >>> 0;
+  return age >= MAX_INPUT_RTT_MS ? null : age;
+}
+
+/** What the controllers hold, as the state sender reads it: an input reading's parts. */
+export type ControllerReading = Pick<InputReading, "ports" | "hotkeys" | "analog" | "eventAt">;
+
+const NOTHING_HELD: ControllerReading = {
+  ports: [0],
+  hotkeys: { fastForward: false, rewind: false },
+  analog: [CENTRED],
+  eventAt: 0,
+};
+
+/**
+ * The controller state on the `input` channel (`0x10`), read every tick: a new state on every
+ * change, sent {@link RESENDS} more times {@link RESEND_MS} apart with the same `seq`, and a
+ * heartbeat every {@link HEARTBEAT_MS}. Every packet is the whole state, so a lost one is
+ * replaced by the next. Sticks go only while one is off centre (without them, they are centred).
+ */
+export class StateSender {
+  private seq: number;
+  /** The last state sent, as a comparable key ("" before any, so the first tick sends). */
+  private sent = "";
+  private packet: ArrayBuffer | null = null;
+  private lastSend = Number.NEGATIVE_INFINITY;
+  private resends = 0;
+  private nextResend = 0;
+
+  constructor(
+    private readonly send: (packet: ArrayBuffer) => void,
+    firstSeq = 0,
+  ) {
+    this.seq = firstSeq >>> 0;
+  }
+
+  /** One tick at `now` (performance.now()): `reading` is what is held, null for nothing. */
+  tick(reading: ControllerReading | null, now: number) {
+    const r = reading ?? NOTHING_HELD;
+    const analog: Analog[] | undefined = r.analog.some((a) => !analogEqual(a, CENTRED)) ? r.analog : undefined;
+    const key = [
+      r.ports.join(","),
+      Number(r.hotkeys.fastForward),
+      Number(r.hotkeys.rewind),
+      analog?.map((a) => [a.lx, a.ly, a.rx, a.ry, a.l2, a.r2].join(",")).join(";") ?? "",
+    ].join("|");
+    const changed = key !== this.sent;
+    if (changed || now - this.lastSend >= HEARTBEAT_MS) {
+      this.seq = (this.seq + 1) >>> 0;
+      // The time of the input event that made the change, when recent: what the ack's round
+      // trip and button to frame are measured from. A heartbeat's is its own.
+      const eventAt = changed && reading && now - r.eventAt < EVENT_AGE_MS ? Math.min(r.eventAt, now) : now;
+      this.packet = encodeControllerState({
+        seq: this.seq,
+        clientTimeMs: ms32(eventAt),
+        fastForward: r.hotkeys.fastForward,
+        rewind: r.hotkeys.rewind,
+        buttons: r.ports,
+        analog,
+      });
+      this.send(this.packet);
+      this.sent = key;
+      this.lastSend = now;
+      this.resends = changed ? RESENDS : 0;
+      this.nextResend = now + RESEND_MS;
+      return;
+    }
+    if (this.resends > 0 && this.packet && now >= this.nextResend) {
+      this.send(this.packet);
+      this.resends -= 1;
+      this.nextResend = now + RESEND_MS;
+    }
+  }
+}
+
 export type SessionState = RTCPeerConnectionState | "idle";
 
 export interface SessionEvents {
+  /** The connection's state; `connected` only once both channels are open too. */
   onState?: (state: SessionState) => void;
   /** The worker changed the stream's quality: the notice to show (`qualityNotice`). */
   onQuality?: (notice: QualityNotice) => void;
-  /** How the check of the connection before the stream starts goes (`0x83`, #243). */
+  /** How the check of the connection before the stream starts goes (`link`, #243). */
   onLink?: (link: Link) => void;
 }
 
 export interface SessionOptions {
-  /** STUN/TURN servers from the server's configuration (`clientConfig.iceServers`). */
+  /** STUN/TURN servers for this game (`GameSession.iceServers`). */
   iceServers?: RTCIceServer[];
 }
 
 export class Session {
   readonly pc: RTCPeerConnection;
+  /** The video and audio receivers, whose own stats the overlay and the worker's stats read. */
+  readonly videoReceiver: RTCRtpReceiver;
+  readonly audioReceiver: RTCRtpReceiver;
   /** Recent input round trips (send -> server applies on a frame -> ack), in ms. */
   readonly inputRtts: number[] = [];
   /** Button to frame, measured from acks and the frames shown after them. */
   readonly latency = new LatencyMeter();
   /** How the worker makes the stream, as it last said (null until it has). */
   pipeline: Pipeline | null = null;
-  /** The check of the connection before the stream starts, as the worker last said (null
-   *  until it has: an older worker never does). */
+  /** The check of the connection before the stream starts, as the worker last said (null until it has). */
   link: Link | null = null;
-  private channel: RTCDataChannel;
-  private seq = 0;
-  /** The last sent buttons, every player's, as a comparable key. */
-  private sent = "";
-  private sentHotkeys = 0;
-  private lastSend = 0;
-  private analogSeq = 0;
-  private sentAnalog: Analog[] = [];
-  private lastAnalogSend = 0;
+  private input: RTCDataChannel;
+  private control: RTCDataChannel;
+  private state: StateSender;
+  /** The pause the worker was last told of: none until told, so the game runs. */
+  private sentPause = false;
+  /** The facts to tell the worker, and the last told (as sent). */
+  private facts: ClientFacts = {};
+  private sentFacts = "";
+  private lastState: SessionState | null = null;
+  /** The offer, made and gathered once (`prepare`). */
+  private offer: Promise<string> | null = null;
+  private closed = false;
   private raf = 0;
   private frameCallback = 0;
   private stopTicker: () => void = () => {};
 
-  /** While true, the controller state is withheld (a menu is open): nothing is pressed. */
+  /** While true, the controller state is withheld (a menu is open): nothing is pressed, and the game is paused. */
   suspended = false;
 
   constructor(
-    /** Sends the offer (SDP) and returns the answer (SDP). */
-    private readonly signal: (offer: string) => Promise<string>,
     private readonly video: HTMLVideoElement,
-    private readonly input: InputState,
-    private readonly events: SessionEvents = {},
+    private readonly reader: InputState,
+    /** What the connection tells its owner: may be set once it is known, before `connect`. */
+    public events: SessionEvents = {},
     options: SessionOptions = {},
   ) {
     // One transport for everything (str0m answers bundled only): gathering, and any TURN
     // allocation, happens once rather than per media section, inside the non-trickle wait.
-    this.pc = new RTCPeerConnection({ iceServers: options.iceServers ?? [], bundlePolicy: "max-bundle" });
-    this.pc.addTransceiver("video", { direction: "recvonly" });
-    this.pc.addTransceiver("audio", { direction: "recvonly" });
-    this.channel = this.pc.createDataChannel(INPUT_CHANNEL, { ordered: false, maxRetransmits: 0 });
-    this.channel.binaryType = "arraybuffer";
-    this.channel.onmessage = (e) => this.onMessage(e.data as ArrayBuffer);
+    this.pc = new RTCPeerConnection({
+      iceServers: options.iceServers ?? [],
+      bundlePolicy: "max-bundle",
+      rtcpMuxPolicy: "require",
+    });
+    this.videoReceiver = this.pc.addTransceiver("video", { direction: "recvonly" }).receiver;
+    this.audioReceiver = this.pc.addTransceiver("audio", { direction: "recvonly" }).receiver;
+    // Both channels before the offer, so it carries them. A new connection numbers its states
+    // afresh from anywhere: the worker takes the first it sees.
+    this.input = this.pc.createDataChannel(INPUT_CHANNEL, { ordered: false, maxRetransmits: 0 });
+    this.input.binaryType = "arraybuffer";
+    this.input.onmessage = (e) => this.onInput(e.data);
+    this.input.onopen = () => this.reportState();
+    // A channel that closes while the peer connection stays up is a failed connection.
+    this.input.onclose = () => this.channelClosed();
+    this.control = this.pc.createDataChannel(CONTROL_CHANNEL);
+    this.control.onmessage = (e) => this.onControl(e.data);
+    this.control.onopen = () => {
+      // A new connection starts unpaused: a menu already open pauses it again.
+      if (this.suspended) {
+        this.control.send(encodePause(true));
+        this.sentPause = true;
+      }
+      this.sendFacts();
+      this.reportState();
+    };
+    this.control.onclose = () => this.channelClosed();
+    this.state = new StateSender((packet) => this.input.send(packet));
 
     const stream = new MediaStream();
     video.srcObject = stream;
     // Each frame as it reaches the screen (its presentation time, on performance.now()'s clock
-    // like the inputs' sent times), for the measured latency. Browsers without the callback
-    // (older Firefox) just measure nothing.
+    // like the inputs' times), for the measured latency. Browsers without the callback (older
+    // Firefox) just measure nothing.
     if (video.requestVideoFrameCallback) {
       const shown: VideoFrameRequestCallback = (now, frame) => {
         this.latency.frameShown(frame.presentationTime ?? now, frame.receiveTime);
@@ -129,34 +266,80 @@ export class Session {
       }
       stream.addTrack(e.track);
     };
-    this.pc.onconnectionstatechange = () => this.events.onState?.(this.pc.connectionState);
+    this.pc.onconnectionstatechange = () => this.reportState();
   }
 
-  async connect(): Promise<void> {
-    await this.pc.setLocalDescription(await this.pc.createOffer());
-    await iceGathered(this.pc);
-    const answer = await this.signal(this.pc.localDescription?.sdp ?? "");
+  /** Makes the offer and gathers its candidates, once: the SDP to send. */
+  prepare(): Promise<string> {
+    this.offer ??= (async () => {
+      await this.pc.setLocalDescription(await this.pc.createOffer());
+      await iceGathered(this.pc);
+      return this.pc.localDescription?.sdp ?? "";
+    })();
+    return this.offer;
+  }
+
+  /** Sends the offer (`prepare`) through `signal`, which returns the worker's answer, and plays. */
+  async connect(signal: (offer: string) => Promise<string>): Promise<void> {
+    const answer = await signal(await this.prepare());
     await this.pc.setRemoteDescription({ type: "answer", sdp: answer });
     this.video.play().catch(() => {
       /* needs a user gesture; Connect is one */
     });
     this.raf = requestAnimationFrame(this.pump);
-    this.stopTicker = startTicker(HEARTBEAT_MS, this.hiddenTick);
+    // Often enough for a change's resends; heartbeats are timed by the sender.
+    this.stopTicker = startTicker(RESEND_MS, this.hiddenTick);
   }
 
   close(): void {
+    this.closed = true;
     cancelAnimationFrame(this.raf);
     this.stopTicker();
     this.video.cancelVideoFrameCallback?.(this.frameCallback);
     this.pc.close();
   }
 
-  /** Sends this client's view of the stream to the worker (see `encodeStats`). */
+  /**
+   * Sends this client's view of the stream to the worker (see `encodeStats`); skipped while the
+   * control channel still holds an earlier message, so stats never queue behind a slow link.
+   */
   sendStats(stats: ClientStats) {
-    if (this.channel.readyState === "open") this.channel.send(encodeStats(stats));
+    if (this.control.readyState === "open" && this.control.bufferedAmount === 0) {
+      this.control.send(encodeStats(stats));
+    }
   }
 
-  /** Every animation frame: send the input state if it changed or the heartbeat is due. */
+  /** What this client knows of its own end (its decoder): told once known, and again if it changes. */
+  setFacts(facts: ClientFacts) {
+    this.facts = facts;
+    this.sendFacts();
+  }
+
+  private sendFacts() {
+    if (this.control.readyState !== "open" || !Object.values(this.facts).some((v) => v !== undefined)) return;
+    const message = encodeFacts(this.facts);
+    if (message === this.sentFacts) return;
+    this.control.send(message);
+    this.sentFacts = message;
+  }
+
+  private channelClosed() {
+    if (this.closed || this.pc.connectionState === "closed") return;
+    this.lastState = "failed";
+    this.events.onState?.("failed");
+  }
+
+  /** Connected: the peer connection, and both channels open. */
+  private reportState() {
+    const pc = this.pc.connectionState;
+    const open = this.input.readyState === "open" && this.control.readyState === "open";
+    const state: SessionState = pc === "connected" && !open ? "connecting" : pc;
+    if (state === this.lastState) return;
+    this.lastState = state;
+    this.events.onState?.(state);
+  }
+
+  /** Every animation frame: send the input state if it changed, a resend or the heartbeat is due. */
   private pump = () => {
     this.send();
     this.raf = requestAnimationFrame(this.pump);
@@ -168,71 +351,39 @@ export class Session {
   };
 
   private send() {
-    if (this.channel.readyState === "open") {
-      // A hidden tab holds nothing pressed (a key let go there is never heard); the menu's
-      // pause holds, so a game paused under the menu stays paused.
-      const reading = this.suspended || document.hidden ? null : this.input.read();
-      const ports = reading?.ports ?? [0];
-      const state = ports.join(",");
-      // While suspended (the menu is open) the game is paused, not just left without input.
-      const hotkeys = { ...(reading?.hotkeys ?? { fastForward: false, rewind: false }), pause: this.suspended };
-      const bits = hotkeyBits(hotkeys);
-      const now = performance.now();
-      const heartbeat = now - this.lastSend > HEARTBEAT_MS;
-      if (state !== this.sent || bits !== this.sentHotkeys || heartbeat) {
-        this.seq = (this.seq + 1) >>> 0;
-        this.channel.send(encodeInput({ seq: this.seq, clientTimeMs: now32(), ports }));
-        // Held hotkeys are refreshed with every heartbeat; the worker drops stale ones.
-        if (bits !== this.sentHotkeys || bits !== 0) this.channel.send(encodeHotkeys(hotkeys));
-        this.sent = state;
-        this.sentHotkeys = bits;
-        this.lastSend = now;
-      }
-      // Sticks: on change, and as a heartbeat while off-centre (a lost packet must not leave a
-      // stick held). Clients without sticks never send this message.
-      const analog = reading?.analog ?? [CENTRED];
-      const offCentre = analog.some((a) => !analogEqual(a, CENTRED));
-      const changed =
-        analog.length !== this.sentAnalog.length || analog.some((a, i) => !analogEqual(a, this.sentAnalog[i]));
-      if (changed || (offCentre && now - this.lastAnalogSend > HEARTBEAT_MS)) {
-        this.analogSeq = (this.analogSeq + 1) >>> 0;
-        this.channel.send(encodeAnalog({ seq: this.analogSeq, ports: analog }));
-        this.sentAnalog = analog;
-        this.lastAnalogSend = now;
-      }
+    // The in-game menu pauses the game on the control channel, when it changes.
+    if (this.control.readyState === "open" && this.suspended !== this.sentPause) {
+      this.control.send(encodePause(this.suspended));
+      this.sentPause = this.suspended;
     }
+    if (this.input.readyState !== "open") return;
+    // A hidden tab holds nothing pressed (a key let go there is never heard), nor does the menu.
+    this.state.tick(this.suspended || document.hidden ? null : this.reader.read(), performance.now());
   }
 
-  private setLink(link: Link) {
-    if (!supersedes(this.link, link)) return;
-    this.link = link;
-    this.events.onLink?.(link);
-  }
-
-  private onMessage(data: ArrayBuffer) {
-    // Acks come with every frame that took input: the one to find first.
+  private onInput(data: unknown) {
+    if (!(data instanceof ArrayBuffer)) return;
     const ack = decodeAck(data);
-    if (ack) {
-      // The ack echoes the low 32 bits of the send time; put back the high ones from now.
-      const now = performance.now();
-      const age = (now32() - ack.clientTimeMs) >>> 0;
-      this.latency.acked(now - age, now);
-      this.inputRtts.push(age);
-      if (this.inputRtts.length > 60) this.inputRtts.shift();
-      return;
-    }
-    const pipeline = decodePipeline(data);
-    if (pipeline) {
-      const notice = qualityNotice(this.pipeline, pipeline);
-      this.pipeline = pipeline;
+    if (!ack) return;
+    // The ack echoes the low 32 bits of the state's time; put back the high ones from now.
+    const now = performance.now();
+    const age = inputRoundTrip(now, ack.clientTimeMs);
+    if (age === null) return;
+    this.latency.acked(now - age, now);
+    this.inputRtts.push(age);
+    if (this.inputRtts.length > INPUT_RTTS) this.inputRtts.shift();
+  }
+
+  private onControl(data: unknown) {
+    if (typeof data !== "string") return;
+    const message = decodeControl(data);
+    if (message?.type === "link") {
+      this.link = message.link;
+      this.events.onLink?.(message.link);
+    } else if (message?.type === "pipeline") {
+      const notice = qualityNotice(this.pipeline, message.pipeline);
+      this.pipeline = message.pipeline;
       if (notice) this.events.onQuality?.(notice);
-      // The check's result comes again with the pipeline: a lost `0x83` is not missed.
-      if (pipeline.link && this.link?.state !== "done") this.setLink(pipeline.link);
-      return;
     }
-    const link = decodeLink(data);
-    if (link) this.setLink(link);
   }
 }
-
-const now32 = () => Math.floor(performance.now()) >>> 0;

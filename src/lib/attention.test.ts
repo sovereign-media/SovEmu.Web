@@ -12,16 +12,16 @@ const item = (over: Partial<AttentionItem>): AttentionItem => ({
 });
 
 describe("the library's problems", () => {
-  it("sums each kind, leaving out what the Game information page counts", () => {
+  it("sums each kind, and lists one kind per system", () => {
     const { totals, systems } = tally(
       [
         { kind: "DUPLICATE", system: "gba", count: 2 },
         { kind: "DUPLICATE", system: "nes", count: 3 },
-        { kind: "NO_BOX_ART", system: "gba", count: 1 },
+        { kind: "UNRECOGNISED", system: "gba", count: 1 },
       ],
       "DUPLICATE",
     );
-    expect(totals).toEqual({ DUPLICATE: 5, MISSING_PARTS: 0, UNRECOGNISED: 0 });
+    expect(totals).toEqual({ DUPLICATE: 5, MISSING_PARTS: 0, UNRECOGNISED: 1 });
     expect(systems).toEqual([
       { system: "gba", count: 2 },
       { system: "nes", count: 3 },
@@ -38,7 +38,7 @@ describe("the library's problems", () => {
     expect(detailText("DUPLICATE", item({}))).toBe("No tags");
     expect(detailText("MISSING_PARTS", item({ detail: "disc 2" }))).toBe("Missing disc 2");
     expect(kindFrom("MISSING_PARTS")).toBe("MISSING_PARTS");
-    // A kind the Library page does not list is its first.
-    expect(kindFrom("NO_VIDEO")).toBe("DUPLICATE");
+    // A kind it does not know is the first.
+    expect(kindFrom("nonsense")).toBe("DUPLICATE");
   });
 });

@@ -1,8 +1,12 @@
 // What every page's island sits in: the background, and Radix's tooltip and toast providers.
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { Smartphone, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { appLink, onAndroid } from "../lib/appLink";
 import { reportUncaughtErrors } from "../lib/clientEvents";
 import { q } from "../lib/data";
+import { Button } from "./ui/button";
 import { TooltipProvider } from "./ui/primitives";
 import { Toasts } from "./ui/toast";
 
@@ -28,6 +32,41 @@ export default function Shell({ children }: ShellProps) {
         />
       )}
       <Toasts>{children}</Toasts>
+      {signedIn && <OpenInApp />}
     </TooltipProvider>
+  );
+}
+
+/** Where the pill's "no thanks" is kept: for the rest of this visit, not for good. */
+const DISMISSED = "sovemu.openInApp.dismissed";
+
+/**
+ * On an Android browser, a pill that opens this screen in the app (`sovemu://`, `lib/appLink.ts`):
+ * on Home, a system, Search, or a game's panel on one of them. Dismissed, it stays away for the
+ * visit.
+ */
+function OpenInApp() {
+  const href = useRouterState({ select: (s) => s.location.href });
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(DISMISSED) === "1");
+  const link = onAndroid() ? appLink(new URL(href, location.origin).href) : null;
+  if (!link || dismissed) return null;
+  const dismiss = () => {
+    sessionStorage.setItem(DISMISSED, "1");
+    setDismissed(true);
+  };
+  return (
+    <div className="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
+      <div className="flex items-center gap-1 rounded-full border border-edge bg-slate-950/90 p-1 shadow-lg backdrop-blur">
+        <Button asChild size="sm" className="rounded-full">
+          <a href={link}>
+            <Smartphone />
+            Open in the app
+          </a>
+        </Button>
+        <Button variant="ghost" size="sm" className="rounded-full" aria-label="Stay in the browser" onClick={dismiss}>
+          <X />
+        </Button>
+      </div>
+    </div>
   );
 }

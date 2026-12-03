@@ -2,7 +2,7 @@
 // signed `/media/music/…` URLs; no client ships its own), shuffled, one after another
 // (reshuffled after the last), and never one again until at least two others have played: across
 // a reshuffle too, and across visits, since this browser remembers the last two. Fades in when the
-// menus want it and out when they don't (a game, the screensaver, a hidden page, the switch turned
+// menus want it and out when they don't (a game, a hidden page, the switch turned
 // off), keeping its place in the track. A browser plays sound only after the page has been used,
 // so a wish to play before then waits for the first press or click. Each track that starts is told to `onTrack`, for the now-playing toast.
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getPref, nextScreensaver, screensaverLabel, setPref } from "./prefs";
+import { getPref, setPref } from "./prefs";
 
 describe("prefs", () => {
   beforeEach(() => {
@@ -10,24 +10,12 @@ describe("prefs", () => {
     });
   });
 
-  it("defaults to music on and the screensaver after 5 minutes", () => {
+  it("defaults to music on", () => {
     expect(getPref("music")).toBe(true);
-    expect(getPref("screensaverMinutes")).toBe(5);
   });
 
   it("keeps a choice", () => {
     setPref("music", false);
-    setPref("screensaverMinutes", 0);
     expect(getPref("music")).toBe(false);
-    expect(getPref("screensaverMinutes")).toBe(0);
-  });
-
-  it("steps the screensaver 3, 5, 10, off", () => {
-    expect(nextScreensaver(3)).toBe(5);
-    expect(nextScreensaver(5)).toBe(10);
-    expect(nextScreensaver(10)).toBe(0);
-    expect(nextScreensaver(0)).toBe(3);
-    expect(screensaverLabel(0)).toBe("Off");
-    expect(screensaverLabel(10)).toBe("After 10 minutes");
   });
 });

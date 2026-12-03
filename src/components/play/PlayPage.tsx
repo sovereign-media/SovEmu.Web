@@ -22,7 +22,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ambient } from "../../lib/ambient";
 import { AUTO_SLOT, api, type Game, type SaveSlot, type SessionInfo, type SystemSummary } from "../../lib/api";
 import { clientCapabilities } from "../../lib/capabilities";
 import { clientName, reportClientEvent } from "../../lib/clientEvents";
@@ -68,6 +67,7 @@ import { QualityChip } from "./QualityChip";
 import { STATS_WARNING, StatsOverlay } from "./StatsOverlay";
 import { TouchController } from "./TouchController";
 import { usePadFocus } from "./usePadFocus";
+import { useWakeLock } from "./useWakeLock";
 
 // The game menu's icons are the Android app's (Player.kt), so both menus read the same.
 const ICONS: Record<string, LucideIcon> = {
@@ -768,12 +768,8 @@ function Player() {
   };
   // The menu's panel shows over the game, and over the loading screen once a session is up.
   const menuShown = !!top || page === "cheats";
-  // A paused game (a menu or page open over it) may have the screensaver over it, as on Android.
-  const paused = menuShown || page === "controllers";
-  useEffect(() => {
-    ambient.setGamePaused(paused);
-    return () => ambient.setGamePaused(false);
-  }, [paused]);
+  // The screen stays awake while the game is played, not while a menu or page pauses it.
+  useWakeLock(!menuShown && page !== "controllers");
 
   return (
     <main className="fixed inset-0 grid place-items-center bg-black">

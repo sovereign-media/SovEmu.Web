@@ -40,11 +40,8 @@ test("Settings keeps its tab in the URL, and its switches change in place", asyn
   await music.click();
   await expect(music).toHaveAttribute("aria-checked", was === "true" ? "false" : "true");
 
-  // The screensaver steps through its choices: 5 minutes (the default) → 10.
-  const screensaver = page.getByRole("button", { name: "Screensaver" });
-  await expect(screensaver).toContainText("After 5 minutes");
-  await screensaver.click();
-  await expect(screensaver).toContainText("After 10 minutes");
+  // No screensaver of its own: the device's takes over.
+  await expect(page.getByRole("button", { name: "Screensaver" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Display filters" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();

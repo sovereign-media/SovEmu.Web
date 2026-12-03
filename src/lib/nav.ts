@@ -97,15 +97,6 @@ function padHeld(): Set<NavAction> {
   return held;
 }
 
-// Pad buttons held when something swallowed them (the press that ended the screensaver): each
-// is ignored by every listener until it is let go, so that press does nothing else.
-const swallowed = new Set<NavAction>();
-
-/** Ignores the pad buttons held now until each is released. */
-export function swallowHeldPads() {
-  for (const action of padHeld()) swallowed.add(action);
-}
-
 // Holds on the pages' navigation: while any is in place (an overlay with its own focus, such as
 // the account menu's Controllers), only listeners started with `overHold` act.
 let holds = 0;
@@ -155,8 +146,6 @@ export function listenNav(
   const tick = (now: number) => {
     if (!control.paused && (holds === 0 || overHold)) {
       const pads = padHeld();
-      for (const action of swallowed) if (!pads.has(action)) swallowed.delete(action);
-      for (const action of swallowed) pads.delete(action);
       const held = new Set([...keys, ...pads]);
       for (const action of repeater.update(held, now)) handler(action);
     }

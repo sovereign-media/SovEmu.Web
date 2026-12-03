@@ -1,9 +1,8 @@
 // The Account screen, the avatar's in the dock and the tab bar, laid out as the apps' Account is:
 // the heading, then two tabs. Profile is who is signed in (the initials, the name and role,
 // Sign in a TV and Sign out) beside the facts about the account and this browser; Settings is
-// this browser's own choices (music, the screensaver) and the ways into controllers and display
-// filters. The tab is kept in the URL (`?tab=settings`), so a reload or a link opens it. B goes
-// home.
+// this browser's own choice of music and the ways into controllers and display filters. The tab
+// is kept in the URL (`?tab=settings`), so a reload or a link opens it. B goes home.
 //
 // From md up the identity is a column beside one facts panel; on a phone the identity is a card
 // on top and each section of facts a card of its own.
@@ -21,7 +20,6 @@ import {
   type LucideIcon,
   Monitor,
   Music,
-  Play,
   Server,
   Settings,
   Timer,
@@ -47,7 +45,7 @@ import { signOut } from "../../lib/auth";
 import { q } from "../../lib/data";
 import { go } from "../../lib/go";
 import { listenNav } from "../../lib/nav";
-import { nextScreensaver, screensaverLabel, setPref, usePref } from "../../lib/prefs";
+import { setPref, usePref } from "../../lib/prefs";
 import { initials } from "../../lib/systems";
 import { DisplayFiltersDialog } from "../DisplayFiltersDialog";
 import { ControllersOverlay } from "../play/ControllersPage";
@@ -219,7 +217,6 @@ function FactRow({ icon: Icon, label, value }: FactRowProps) {
 /** The Settings tab: one panel, a row per setting, each the control it names. */
 function SettingsPanel() {
   const music = usePref("music");
-  const screensaver = usePref("screensaverMinutes");
   const [controllersOpen, setControllersOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const systems = useQuery(q.systems()).data ?? [];
@@ -244,16 +241,6 @@ function SettingsPanel() {
           onClick={() => setPref("music", !music)}
         >
           <Switch on={music} />
-        </SettingRow>
-        <SettingRow
-          icon={Play}
-          label="Screensaver"
-          hint="Dims the screen when nothing is pressed."
-          onClick={() => setPref("screensaverMinutes", nextScreensaver(screensaver))}
-        >
-          <span className="rounded-full border border-edge bg-white/10 px-3 py-1 text-xs font-semibold whitespace-nowrap text-white">
-            {screensaverLabel(screensaver)}
-          </span>
         </SettingRow>
         <SettingRow
           icon={Gamepad2}

@@ -35,7 +35,7 @@ function screen(path: string, title: string, Screen: ComponentType, own: readonl
   };
 }
 
-// Every screen, under the layer over them all (menu music, scan lines, the screensaver).
+// Every screen, under the layer over them all (menu music, scan lines).
 const root = createRootRoute({
   component: () => (
     <>

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clientPath, measuredLabel, networkItems, networkLabel, pairLabel, rateLabel, transportLabel } from "./link";
+import { measuredLabel, networkItems, networkLabel, pathLabel, rateLabel, transportLabel } from "./link";
 import type { Link } from "./protocol";
 
-const host = { candidateType: "host", protocol: "udp" };
-const relay = (relayProtocol: string) => ({ candidateType: "relay", protocol: "udp", relayProtocol });
 const done = (over: Partial<Link> = {}): Link => ({
   state: "done",
   elapsedMs: 640,
   budgetMs: 2000,
   path: "relay-udp",
+  clientEnd: "relay",
+  serverEnd: "relay",
   estimateKbps: 18200,
   startKbps: 12000,
   rttMs: 24.5,
@@ -16,26 +16,19 @@ const done = (over: Partial<Link> = {}): Link => ({
   ...over,
 });
 
-describe("the path this client reports", () => {
-  it("says which of the relay's transports it uses, which only it can tell", () => {
-    // The relay forwards UDP to the worker whatever the client used: without this the worker
-    // could not start a TCP-relayed player lower, as it must.
-    expect(clientPath(relay("tcp"))).toBe("relay-tcp");
-    expect(clientPath(relay("tls"))).toBe("relay-tls");
-    expect(clientPath(relay("udp"))).toBe("relay-udp");
-    expect(clientPath({ candidateType: "relay" })).toBe("relay-udp");
-    expect(clientPath(host)).toBe("direct");
-    expect(clientPath({ candidateType: "srflx" })).toBe("direct");
-    expect(clientPath(undefined)).toBeUndefined();
-  });
-});
-
 describe("the Network rows", () => {
-  it("names the pair, the transport and the network", () => {
-    expect(pairLabel({ candidateType: "srflx" }, host)).toBe("STUN → host");
-    expect(pairLabel(relay("udp"), host)).toBe("relay → host");
-    expect(transportLabel(relay("tcp"))).toBe("TCP to the relay");
-    expect(transportLabel(host)).toBe("UDP");
+  it("names the pair as the worker sees it, the transport and the network", () => {
+    // A phone on mobile data reaching the server's router read `STUN → host` from WebRTC's
+    // candidate types (SovEmu.Android#194).
+    expect(pathLabel(done({ path: "direct", clientEnd: "nat", serverEnd: "public" }))).toBe("STUN → public address");
+    expect(pathLabel(done({ path: "lan", clientEnd: "host", serverEnd: "host" }))).toBe("host → host");
+    expect(pathLabel(done())).toBe("relay");
+    expect(pathLabel(done({ clientEnd: "", serverEnd: "" }))).toBeNull();
+    expect(pathLabel(null)).toBeNull();
+    expect(transportLabel("relay-tcp")).toBe("TCP to the relay");
+    expect(transportLabel("relay-udp")).toBe("UDP to the relay");
+    expect(transportLabel("direct")).toBe("UDP");
+    expect(transportLabel("")).toBeNull();
     // The loading screen says only where the player is; the details are in the overlay.
     expect(networkLabel("lan")).toBe("Home network");
     expect(networkLabel("relay-tcp")).toBe("Remote");
@@ -51,17 +44,17 @@ describe("the Network rows", () => {
     expect(measuredLabel(done({ state: "probing" }))).toBe("not measured");
   });
 
-  it("shows this browser's own rows even with an older worker", () => {
-    // TURN server, transport and path come from getStats: an older worker, or the check turned
-    // off, must not hide them.
-    const items = networkItems(relay("tcp"), host, null, 0);
+  it("are the worker's, and wait for it", () => {
+    expect(networkItems(null, 0)).toEqual([{ label: "Measured at start", value: "not measured" }]);
+    const items = networkItems(done({ path: "relay-tcp", stoppedBy: "off", estimateKbps: 0, startKbps: 0 }), 0);
     expect(items).toEqual([
+      { label: "Network", value: "Remote" },
       { label: "TURN server", value: "Yes" },
       { label: "Transport", value: "TCP to the relay" },
-      { label: "Path", value: "relay → host" },
-      { label: "Measured at start", value: "not measured" },
+      { label: "Path", value: "relay" },
+      { label: "Measured at start", value: "not measured (turned off)" },
     ]);
-    const full = networkItems(relay("udp"), host, done(), 15400);
+    const full = networkItems(done(), 15400);
     expect(full[0]).toEqual({ label: "Network", value: "Remote" });
     expect(full.slice(-2)).toEqual([
       { label: "Started at", value: "12.0 Mbit/s" },

@@ -60,9 +60,9 @@ describe("StatsSampler", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("before the first frame, sends the worker the path and round trip it checks the link with", async () => {
-    // #243: the worker sends no video while it checks the connection, and needs to know the
-    // relay's transport (only this browser can tell) and whether the round trip rises.
+  it("before the first frame, sends the worker the round trip it checks the link with", async () => {
+    // #243: the worker sends no video while it checks the connection, and needs to know whether
+    // the round trip rises. How the player is connected it sees for itself (SovEmu#393).
     const pair = [
       { id: "t", type: "transport", selectedCandidatePairId: "p" },
       { id: "p", type: "candidate-pair", localCandidateId: "l", remoteCandidateId: "r", currentRoundTripTime: 0.024 },
@@ -70,13 +70,14 @@ describe("StatsSampler", () => {
       { id: "r", type: "remote-candidate", candidateType: "host" },
     ];
     const { items, numbers } = await new StatsSampler().sample(session([pair]));
-    expect(numbers).toEqual({ net_rtt_ms: 24, path: "relay-tcp" });
-    expect(items.map((i) => i.label)).toEqual(["TURN server", "Transport", "Path", "Measured at start"]);
+    expect(numbers).toEqual({ net_rtt_ms: 24 });
+    // The Network rows wait for the worker's `link`.
+    expect(items.map((i) => i.label)).toEqual(["Measured at start"]);
   });
 
   it("has nothing to say before ICE has chosen a pair", async () => {
     const { items, numbers } = await new StatsSampler().sample(session([[]]));
-    expect(numbers.path).toBeUndefined();
+    expect(numbers.net_rtt_ms).toBeNaN();
     expect(items).toEqual([{ label: "Measured at start", value: "not measured" }]);
   });
 
@@ -231,15 +232,16 @@ describe("StatsSampler", () => {
       decode_ms: 5,
       jitter_ms: 10,
       net_rtt_ms: 12,
-      path: "relay-tls",
       frames_dropped: 1,
       width: 256,
       height: 240,
       fps: 60,
     });
     expect(facts).toEqual({ decoder: "ExternalDecoder" });
-    expect(items.find((i) => i.label === "TURN server")?.value).toBe("Yes");
-    expect(items.find((i) => i.label === "Path")?.value).toBe("relay → host");
+    // The relay candidate in the report is not what the Network rows say: they wait for the
+    // worker's `link` (SovEmu#393).
+    expect(items.find((i) => i.label === "TURN server")).toBeUndefined();
+    expect(items.find((i) => i.label === "Path")).toBeUndefined();
   });
 
   it("sends the worker the same stats keys as before the receivers were asked", async () => {
@@ -273,7 +275,7 @@ describe("before the first video", () => {
 
   it("asks the whole connection, whose pair a receiver's report has none of yet", async () => {
     // Before its first packet a receiver's report holds no inbound-rtp, so no transport, pair
-    // or candidates: the worker's check of the connection (#243) would get no round trip or path.
+    // or candidates: the worker's check of the connection (#243) would get no round trip.
     const pair: Stat[] = [
       { id: "T", type: "transport", selectedCandidatePairId: "P" },
       { id: "P", type: "candidate-pair", localCandidateId: "L", remoteCandidateId: "R", currentRoundTripTime: 0.03 },
@@ -286,7 +288,7 @@ describe("before the first video", () => {
     const s = session([receiverBefore, flowing], undefined, [], [pair, [...pair, video({ id: "V" })]]);
     const sampler = new StatsSampler();
     const before = await sampler.sample(s);
-    expect(before.numbers).toEqual({ net_rtt_ms: 30, path: "relay-udp" });
+    expect(before.numbers).toEqual({ net_rtt_ms: 30 });
     expect(s.videoReceiver.getStats).not.toHaveBeenCalled();
     // The audio stream in the connection's report is not mistaken for the video.
     expect(before.items.some((i) => i.label === "Video")).toBe(false);

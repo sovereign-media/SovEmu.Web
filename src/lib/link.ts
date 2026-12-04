@@ -1,40 +1,31 @@
-// Where this client's link goes and how it was measured (#243): the path it reports to the
-// worker, the stats overlay's Network rows, and the loading screen's "Home network" / "Remote".
-// The Android and iOS apps word these the same way.
+// Where this client's link goes and how it was measured (#243): the stats overlay's Network
+// rows and the loading screen's "Home network" / "Remote", all from the worker's `link`
+// (SovEmu#393). The Android and iOS apps word these the same way.
 
 import type { Link } from "./protocol";
 import type { StatItem } from "./stats";
 
-type Stat = { [key: string]: unknown };
+const CLIENT_ENDS: Record<string, string> = { host: "host", nat: "STUN", relay: "relay" };
+const SERVER_ENDS: Record<string, string> = { host: "host", public: "public address", relay: "relay" };
 
 /**
- * The path this client reports in its stats (`ClientStats.path`): through the relay over
- * `relay-udp`, `relay-tcp` or `relay-tls` when its own end of the pair is a relay candidate,
- * else `direct`. Only the client can tell the relay's transports apart.
+ * `STUN → public address`, `host → host`, `relay`: the selected pair's ends, as the worker sees
+ * them (`link`'s `client_end` and `server_end`). Not WebRTC's candidate types: its view of the
+ * server's end named a public address `host` (SovEmu.Android#194).
  */
-export function clientPath(local: Stat | undefined): string | undefined {
-  if (!local) return undefined;
-  if (local.candidateType !== "relay") return "direct";
-  const protocol = String(local.relayProtocol ?? "udp").toLowerCase();
-  return `relay-${protocol === "tcp" || protocol === "tls" ? protocol : "udp"}`;
+export function pathLabel(link: Link | null): string | null {
+  const client = link ? CLIENT_ENDS[link.clientEnd] : undefined;
+  const server = link ? SERVER_ENDS[link.serverEnd] : undefined;
+  if (!client || !server) return null;
+  return client === "relay" && server === "relay" ? "relay" : `${client} → ${server}`;
 }
 
-const CANDIDATES: Record<string, string> = { host: "host", srflx: "STUN", prflx: "STUN", relay: "relay" };
-
-/** `host → host`, `STUN → host`, `relay → host`: the selected pair's candidate types. */
-export function pairLabel(local: Stat | undefined, remote: Stat | undefined): string | null {
-  const name = (s: Stat | undefined) => CANDIDATES[String(s?.candidateType)] ?? null;
-  const [l, r] = [name(local), name(remote)];
-  return l && r ? `${l} → ${r}` : null;
-}
-
-/** `UDP`, or `TCP to the relay` / `TLS to the relay` when relayed. */
-export function transportLabel(local: Stat | undefined): string | null {
-  if (!local) return null;
-  if (local.candidateType === "relay") {
-    return `${String(local.relayProtocol ?? "udp").toUpperCase()} to the relay`;
-  }
-  return String(local.protocol ?? "udp").toUpperCase();
+/** `UDP`, or `UDP to the relay` / `TCP to the relay`, from the worker's `link.path`. */
+export function transportLabel(path: string): string | null {
+  if (!path) return null;
+  if (path === "relay-udp") return "UDP to the relay";
+  if (path === "relay-tcp") return "TCP to the relay";
+  return "UDP";
 }
 
 /** The loading screen's word for where the player is: `Home network` on `lan`, else `Remote`. */
@@ -73,23 +64,18 @@ export function measuredLabel(link: Link | null): string {
 }
 
 /**
- * The stats overlay's Network rows: where the link goes and through what (this browser's own
- * view, shown with any worker), then what the worker measured before the stream started and
- * estimates now (blank with an older worker).
+ * The stats overlay's Network rows: where the link goes and through what, as the worker sees
+ * it, then what it measured before the stream started and estimates now.
  */
-export function networkItems(
-  local: Stat | undefined,
-  remote: Stat | undefined,
-  link: Link | null,
-  estimateKbps: number,
-): StatItem[] {
+export function networkItems(link: Link | null, estimateKbps: number): StatItem[] {
   const items: StatItem[] = [];
-  const network = networkLabel(link?.path ?? "");
+  const path = link?.path ?? "";
+  const network = networkLabel(path);
   if (network) items.push({ label: "Network", value: network });
-  if (local) items.push({ label: "TURN server", value: local.candidateType === "relay" ? "Yes" : "No" });
-  const transport = transportLabel(local);
+  if (path) items.push({ label: "TURN server", value: path.startsWith("relay") ? "Yes" : "No" });
+  const transport = transportLabel(path);
   if (transport) items.push({ label: "Transport", value: transport });
-  const pair = pairLabel(local, remote);
+  const pair = pathLabel(link);
   if (pair) items.push({ label: "Path", value: pair });
   items.push({ label: "Measured at start", value: measuredLabel(link) });
   if (link?.state === "done" && link.startKbps) items.push({ label: "Started at", value: rateLabel(link.startKbps) });

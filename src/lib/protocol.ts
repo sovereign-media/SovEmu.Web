@@ -174,12 +174,6 @@ export interface ClientStats {
   frames_dropped?: number;
   decode_ms?: number;
   net_rtt_ms?: number;
-  /**
-   * How this client reaches the worker, from its selected candidate pair (`linkPath` in
-   * `stats.ts`): `direct`, or through the relay over `relay-udp`, `relay-tcp` or `relay-tls`.
-   * Only the client can tell the relay's transports apart.
-   */
-  path?: string;
   packets_lost?: number;
   jitter_ms?: number;
   kbps?: number;
@@ -198,7 +192,6 @@ const STATS_KEYS: (keyof ClientStats)[] = [
   "frames_dropped",
   "decode_ms",
   "net_rtt_ms",
-  "path",
   "packets_lost",
   "jitter_ms",
   "kbps",
@@ -277,14 +270,20 @@ export interface Pipeline {
 /**
  * The check of the player's connection before a game starts (`link`, #243): while `state` is
  * `probing` no video is sent and the loading bar shows "Checking your connection"; once `done`
- * the stream starts at `startKbps`. Sent again if its `path` changes.
+ * the stream starts at `startKbps`. Sent again when the connection moves. How the player is
+ * connected is the worker's to say (`path`, `clientEnd`, `serverEnd`), never this client's guess
+ * from its candidate stats (SovEmu#393).
  */
 export interface Link {
   state: "probing" | "done" | "";
   elapsedMs: number;
   budgetMs: number;
-  /** `lan`, `direct`, `relay`, `relay-udp`, `relay-tcp` or `relay-tls`; empty while unknown. */
+  /** `lan`, `direct`, `relay-udp` or `relay-tcp`; empty while unknown. */
   path: string;
+  /** Whose address this client's end is: `host`, `nat` (its router's) or `relay`. */
+  clientEnd: string;
+  /** Whose address the server's end is: `host`, `public` (its router's) or `relay`. */
+  serverEnd: string;
   estimateKbps: number;
   startKbps: number;
   rttMs: number | null;
@@ -333,6 +332,8 @@ function toLink(l: Record<string, unknown>): Link {
     elapsedMs: num(l.elapsed_ms),
     budgetMs: num(l.budget_ms),
     path: str(l.path),
+    clientEnd: str(l.client_end),
+    serverEnd: str(l.server_end),
     estimateKbps: num(l.estimate_kbps),
     startKbps: num(l.start_kbps),
     rttMs: typeof l.rtt_ms === "number" && Number.isFinite(l.rtt_ms) ? l.rtt_ms : null,

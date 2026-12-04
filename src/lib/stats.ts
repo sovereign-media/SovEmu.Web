@@ -1,14 +1,14 @@
 // Latency and stream health, sampled once a second whether or not the overlay is open (the
 // worker's stats need them). Only the receivers are asked, not the whole peer connection: the
 // video receiver's report holds its inbound-rtp and what that references (codec, transport, the
-// selected candidate pair and its two candidates), all the video numbers, the round trip and the
-// path need, once video flows: before the receiver's first packet its report has no inbound-rtp,
+// selected candidate pair and its two candidates), all the video numbers and the round trip
+// need, once video flows: before the receiver's first packet its report has no inbound-rtp,
 // so none of what it references either, and the worker's check of the connection (#243) needs the
-// round trip and the path before any video. Until then the whole connection is asked. Sound changes slowly and only shows in the overlay and the packets lost, so the
+// round trip before any video. Until then the whole connection is asked. Sound changes slowly and only shows in the overlay and the packets lost, so the
 // audio receiver is asked every fifth second, its last numbers kept in between.
 
 import { selectedPair } from "./connectionTest";
-import { clientPath, networkItems } from "./link";
+import { networkItems } from "./link";
 import { median } from "./numbers";
 import { decoderLabel, pipelineItems } from "./pipeline";
 import type { ClientFacts, ClientStats } from "./protocol";
@@ -82,16 +82,10 @@ export class StatsSampler {
     const v = now.video;
     const pv = prev?.video;
     const netRtt = pair?.currentRoundTripTime !== undefined ? pair.currentRoundTripTime * 1000 : NaN;
-    const path = clientPath(chosen?.local);
-    const network = networkItems(
-      chosen?.local,
-      chosen?.remote,
-      session.link,
-      session.pipeline?.video.estimateKbps ?? 0,
-    );
-    // Before the first frame (the worker checking the connection): the path and the round
-    // trip already go to the worker, which needs them to judge the link.
-    if (!v) return { items: network, numbers: { net_rtt_ms: netRtt, path }, facts: {} };
+    const network = networkItems(session.link, session.pipeline?.video.estimateKbps ?? 0);
+    // Before the first frame (the worker checking the connection): the round trip already
+    // goes to the worker, which needs it to judge the link.
+    if (!v) return { items: network, numbers: { net_rtt_ms: netRtt }, facts: {} };
 
     const delta = (key: string) => (pv ? (v[key] ?? 0) - (pv[key] ?? 0) : 0);
     const dt = prev ? (now.t - prev.t) / 1000 : 0;
@@ -124,7 +118,6 @@ export class StatsSampler {
       kbps,
       packets_lost: lost,
       frames_dropped: v.framesDropped,
-      path,
     };
     const facts: ClientFacts =
       typeof v.decoderImplementation === "string" && v.decoderImplementation

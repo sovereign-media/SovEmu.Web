@@ -5,17 +5,19 @@
 //
 // MIT, BSD and Apache-2.0 ask for their notice to travel with the code, and the minifier strips
 // every `@license` comment, so this file is how it does. It reads the chunks the bundler wrote,
-// so a tree-shaken dependency, a devDependency and a build tool that ships nothing are absent,
-// and it fails the build on a licence outside ALLOWED_LICENSES.
+// and the files it copied out of a package (the Roboto fonts the stylesheet names), so a
+// tree-shaken dependency, a devDependency and a build tool that ships nothing are absent, and it
+// fails the build on a licence outside ALLOWED_LICENSES.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 
 /**
  * The licences a package may carry and still ship in the bundle: each permissive, asking only
  * that its notice travel with the code. Anything else fails the build, so a copyleft or
  * unlicensed dependency is a decision someone makes, not one a lockfile bump makes for them.
+ * OFL-1.1 is the fonts' (Roboto): a font may be bundled with any software, its licence beside it.
  */
 export const ALLOWED_LICENSES = new Set([
   "0BSD",
@@ -25,6 +27,7 @@ export const ALLOWED_LICENSES = new Set([
   "CC0-1.0",
   "ISC",
   "MIT",
+  "OFL-1.1",
 ]);
 
 export const THIRD_PARTY_LICENSES_FILE = "third-party-licenses.json";
@@ -111,14 +114,20 @@ function readPackage(root: string): BundledPackage {
 }
 
 export function thirdPartyLicenses(): Plugin {
+  let projectRoot = process.cwd();
   return {
     name: "sovemu:third-party-licenses",
     apply: "build",
+    configResolved(config) {
+      projectRoot = config.root;
+    },
     generateBundle(_options, bundle) {
       const roots = new Set<string>();
       for (const output of Object.values(bundle)) {
-        if (output.type !== "chunk") continue;
-        for (const id of output.moduleIds) {
+        // A file copied from a package (a font) names where it came from, relative to the root.
+        const ids =
+          output.type === "chunk" ? output.moduleIds : output.originalFileNames.map((f) => resolve(projectRoot, f));
+        for (const id of ids) {
           const root = packageRoot(id);
           if (root && existsSync(join(root, "package.json"))) roots.add(root);
         }

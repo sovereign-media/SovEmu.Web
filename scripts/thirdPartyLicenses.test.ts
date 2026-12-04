@@ -18,6 +18,12 @@ describe("third-party licences", () => {
     expect(allowed("")).toBe(false);
   });
 
+  it("allows the bundled Roboto's OFL-1.1", () => {
+    // The stylesheet's fonts come from @fontsource-variable/roboto (OFL-1.1): without it the
+    // build fails, and dropping the font from the list would ship it without its licence.
+    expect(allowed("OFL-1.1")).toBe(true);
+  });
+
   it("groups packages by licence and text, in name order", () => {
     const mit = (name: string, text = "MIT text") => ({
       name,

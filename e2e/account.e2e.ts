@@ -35,10 +35,19 @@ test("Settings keeps its tab in the URL, and its switches change in place", asyn
   await page.goto("/account/?tab=settings");
   await expect(page.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
 
+  // Music is off until this browser turns it on (only the TV apps play it unasked), and its volume
+  // shows only while it is on, starting at three quarters.
   const music = page.getByRole("switch", { name: "Music" });
-  const was = await music.getAttribute("aria-checked");
+  const volume = page.getByRole("slider", { name: "Music volume" });
+  await expect(music).toHaveAttribute("aria-checked", "false");
+  await expect(volume).toHaveCount(0);
   await music.click();
-  await expect(music).toHaveAttribute("aria-checked", was === "true" ? "false" : "true");
+  await expect(music).toHaveAttribute("aria-checked", "true");
+  await expect(volume).toHaveAttribute("aria-valuenow", "75");
+  await volume.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(volume).toHaveAttribute("aria-valuenow", "70");
+  await expect(page.getByText("70%", { exact: true })).toBeVisible();
 
   // No screensaver of its own: the device's takes over.
   await expect(page.getByRole("button", { name: "Screensaver" })).toHaveCount(0);

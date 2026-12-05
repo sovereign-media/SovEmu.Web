@@ -1,5 +1,5 @@
-// SovEmu's look over Radix UI primitives: dialogs, selects, progress bars, menus, tooltips,
-// scroll areas and labels. Pages compose these; none hand-roll their own.
+// SovEmu's look over Radix UI primitives: dialogs, selects, progress bars, sliders, menus,
+// tooltips, scroll areas and labels. Pages compose these; none hand-roll their own.
 
 import { Check, ChevronDown, X } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import {
   Progress as ProgressPrimitive,
   ScrollArea as ScrollPrimitive,
   Select as SelectPrimitive,
+  Slider as SliderPrimitive,
   ToggleGroup as TogglePrimitive,
   Tooltip as TooltipPrimitive,
 } from "radix-ui";
@@ -299,6 +300,42 @@ export function Progress({ value, color, className, label }: ProgressProps) {
         style={{ width: `${value}%`, background: color }}
       />
     </ProgressPrimitive.Root>
+  );
+}
+
+// --- Slider ---------------------------------------------------------------------------------
+
+type SliderProps = {
+  /** 0 to 100. */
+  value: number;
+  onChange: (value: number) => void;
+  label: string;
+  /** What a screen reader says for the value ("75%"). */
+  valueText?: string;
+  step?: number;
+  className?: string;
+};
+
+/** A value from 0 to 100, dragged or moved with the arrow keys (a volume). */
+export function Slider({ value, onChange, label, valueText, step = 5, className }: SliderProps) {
+  return (
+    <SliderPrimitive.Root
+      value={[value]}
+      onValueChange={([v]) => onChange(v)}
+      min={0}
+      max={100}
+      step={step}
+      className={cn("relative flex h-6 w-full touch-none items-center select-none", className)}
+    >
+      <SliderPrimitive.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-white/15">
+        <SliderPrimitive.Range className="absolute h-full rounded-full bg-accent" />
+      </SliderPrimitive.Track>
+      <SliderPrimitive.Thumb
+        aria-label={label}
+        aria-valuetext={valueText}
+        className="block size-4 cursor-pointer rounded-full bg-white shadow outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
+      />
+    </SliderPrimitive.Root>
   );
 }
 

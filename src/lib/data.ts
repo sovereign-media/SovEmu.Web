@@ -63,8 +63,17 @@ export const q = {
   network: () => queryOptions({ queryKey: ["admin", "network"], queryFn: api.network }),
   overview: () => queryOptions({ queryKey: ["admin", "overview"], queryFn: api.overview }),
   logs: (filter: LogFilter) => queryOptions({ queryKey: ["admin", "logs", filter], queryFn: () => api.logs(filter) }),
-  /** Keyed by when the last backup run ended, so a finished run is read at once. */
-  backups: (lastRun: number | null) => queryOptions({ queryKey: ["admin", "backups", lastRun], queryFn: api.backups }),
+  /** Keyed by when the last backup run ended, so a finished run is read at once. Its download
+   *  links work for 15 minutes (a backup holds the server's keys), so they are fetched again
+   *  every 10 while the page is open, and when it is shown again. */
+  backups: (lastRun: number | null) =>
+    queryOptions({
+      queryKey: ["admin", "backups", lastRun],
+      queryFn: api.backups,
+      refetchInterval: 10 * 60_000,
+      refetchOnWindowFocus: true,
+      staleTime: 60_000,
+    }),
   // Built into the server and its web client: the same until the next release.
   thirdPartyNotices: () =>
     queryOptions({ queryKey: ["admin", "notices"], queryFn: api.thirdPartyNotices, staleTime: Infinity }),

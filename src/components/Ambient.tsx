@@ -25,12 +25,13 @@ export default function Ambient() {
   const inGame = path.startsWith("/play/");
   const menus = signedIn && !isQuietPath(path) && !inGame;
   const musicOn = usePref("music");
+  const volume = usePref("musicVolume");
 
   // The server's tracks: asked for only while music may play.
   const tracks = useQuery({ ...q.menuMusic(), enabled: signedIn && musicOn }).data;
   // In the menus, never over a game.
   const musicPlays = musicOn && menus;
-  const playing = useMenuMusic(musicPlays, tracks);
+  const playing = useMenuMusic(musicPlays, tracks, volume);
 
   return (
     <>
@@ -40,15 +41,16 @@ export default function Ambient() {
   );
 }
 
-/** Menu music: the server's `tracks`, playing while `on`. Gives the track that started last, for
+/** Menu music: the server's `tracks`, playing while `on`, at `volume` (0 to 1). Gives the track that started last, for
  *  the now-playing toast (`key` new for each start, the same track twice included). */
-function useMenuMusic(on: boolean, tracks: Track[] | undefined) {
+function useMenuMusic(on: boolean, tracks: Track[] | undefined, volume: number) {
   const [playing, setPlaying] = useState<{ key: number; track: Track } | null>(null);
   const [music] = useState(() => new MenuMusic((track) => setPlaying((p) => ({ key: (p?.key ?? 0) + 1, track }))));
   useEffect(() => () => music.close(), [music]);
   useEffect(() => {
     if (tracks) music.setTracks(tracks);
   }, [music, tracks]);
+  useEffect(() => music.setVolume(volume), [music, volume]);
   useEffect(() => {
     const visible = () => music.play(on && !document.hidden);
     visible();

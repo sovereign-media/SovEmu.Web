@@ -1,9 +1,9 @@
 // The Account screen, the avatar's in the dock and the tab bar, laid out as the apps' Account is:
 // the heading, then two tabs. Profile is who is signed in (the initials, the name and role,
 // Sign in a TV and Sign out) beside the facts about the account and this browser, and the
-// connection test; Settings is
-// this browser's own choice of music and the ways into controllers and display filters. The tab
-// is kept in the URL (`?tab=settings`), so a reload or a link opens it. B goes home.
+// connection test; Settings is this browser's own choice of music (off until turned on) and its
+// volume, and the ways into controllers and display filters. The tab is kept in the URL
+// (`?tab=settings`), so a reload or a link opens it. B goes home.
 //
 // From md up the identity is a column beside one facts panel; on a phone the identity is a card
 // on top and each section of facts a card of its own.
@@ -27,6 +27,7 @@ import {
   Trophy,
   Tv,
   UserRound,
+  Volume2,
 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -56,7 +57,7 @@ import SideNav, { BRAND_LINE, NAV_SPACE } from "../SideNav";
 import { SignInTvDialog } from "../SignInTvDialog";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
-import { Pill } from "../ui/primitives";
+import { Pill, Slider } from "../ui/primitives";
 
 type Tab = "profile" | "settings";
 
@@ -249,6 +250,7 @@ function SettingsPanel() {
         >
           <Switch on={music} />
         </SettingRow>
+        {music && <VolumeRow />}
         <SettingRow
           icon={Gamepad2}
           label="Controllers"
@@ -302,6 +304,31 @@ function SettingRow({ icon: Icon, label, hint, children, ...button }: SettingRow
       </span>
       {children}
     </button>
+  );
+}
+
+/** The music's volume, under its switch while music is on: a slider, and the percentage. */
+function VolumeRow() {
+  const volume = Math.round(usePref("musicVolume") * 100);
+  const hintId = useId();
+  return (
+    <div className="flex items-center gap-4 rounded-xl px-3 py-3">
+      <Volume2 aria-hidden className="size-5 shrink-0 text-slate-400" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-white">Music volume</span>
+        <span id={hintId} className="block truncate text-xs text-slate-400">
+          How loud the menu music plays.
+        </span>
+      </span>
+      <Slider
+        label="Music volume"
+        value={volume}
+        valueText={`${volume}%`}
+        onChange={(v) => setPref("musicVolume", v / 100)}
+        className="w-32 sm:w-48"
+      />
+      <span className="w-10 shrink-0 text-right text-sm text-slate-300 tabular-nums">{volume}%</span>
+    </div>
   );
 }
 

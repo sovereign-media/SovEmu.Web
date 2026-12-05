@@ -6,6 +6,8 @@
 // off), keeping its place in the track. A browser plays sound only after the page has been used,
 // so a wish to play before then waits for the first press or click. Each track that starts is told to `onTrack`, for the now-playing toast.
 
+import { MUSIC_VOLUME } from "./prefs";
+
 /** A track as the server lists it: its id stays the same while its signed URL is renewed. Its
  *  title and artist come from its file's name (`Song_Title(Artist).mp3`); the title is the name
  *  itself when there is no artist. */
@@ -16,8 +18,6 @@ export function nowPlaying(track: Track): { title: string; artist: string | null
   return { title: track.title, artist: track.artist?.trim() || null };
 }
 
-/** Under the game's own sounds: background, not foreground. */
-const VOLUME = 0.5;
 const FADE_MS = 600;
 const STEPS = 20;
 
@@ -133,6 +133,7 @@ export class MenuMusic {
   private wanted = false;
   private fade = 0;
   private waitingForGesture = false;
+  private volume = MUSIC_VOLUME;
 
   /** `onTrack`: told each time a track starts (not when one resumes after a fade out). */
   constructor(private readonly onTrack: (track: Track) => void = () => {}) {}
@@ -153,6 +154,14 @@ export class MenuMusic {
     else this.fadeTo(0, true);
   }
 
+  /** The player's chosen volume, 0 to 1: heard at once if a track is playing. */
+  setVolume(volume: number) {
+    this.volume = volume;
+    if (!this.wanted || !this.audio) return;
+    clearInterval(this.fade);
+    this.audio.volume = volume;
+  }
+
   /** Stops for good (the page is going). */
   close() {
     clearInterval(this.fade);
@@ -167,7 +176,7 @@ export class MenuMusic {
     if (!this.audio && !track) return;
     const audio = this.audio ?? this.start(track!);
     audio.play().then(
-      () => this.fadeTo(VOLUME),
+      () => this.fadeTo(this.volume),
       // Not allowed yet (nothing on the page has been pressed): try again at the first press.
       () => this.wait(),
     );

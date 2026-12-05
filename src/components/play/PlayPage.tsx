@@ -193,14 +193,13 @@ function Player() {
     // plays the game is pressed.
     const touchscreen = matchMedia("(pointer: coarse)");
     const watching = new AbortController();
-    const wantTouch = () =>
-      setTouch(
-        touchControlsWanted(
-          touchscreen.matches,
-          [...(navigator.getGamepads?.() ?? [])].filter(Boolean).length,
-          input.keyboardUsed,
-        ),
+    const touchWanted = () =>
+      touchControlsWanted(
+        touchscreen.matches,
+        [...(navigator.getGamepads?.() ?? [])].filter(Boolean).length,
+        input.keyboardUsed,
       );
+    const wantTouch = () => setTouch(touchWanted());
     wantTouch();
     for (const event of ["gamepadconnected", "gamepaddisconnected", "keydown"]) {
       addEventListener(event, wantTouch, { signal: watching.signal });
@@ -357,8 +356,12 @@ function Player() {
           window.clearInterval(waiting);
           setProgress(null);
           setSplash(false);
-          // Once there is a game to play: over the loading screen it would sit on its text.
-          toast("Menu: Escape or Select+Start · Hold Tab / Select+R to fast-forward, Backspace / Select+L to rewind");
+          // Once there is a game to play: over the loading screen it would sit on its text. Not
+          // with the on-screen controls, which have no Escape or Tab, and whose Select and Start
+          // it would cover.
+          if (!touchWanted()) {
+            toast("Menu: Escape or Select+Start · Hold Tab / Select+R to fast-forward, Backspace / Select+L to rewind");
+          }
         };
         const v = video.current!;
         if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(firstPicture);
@@ -855,7 +858,9 @@ function Player() {
       {/* Shown once the session is ready, before the first picture (some games wait for a
           button); hidden while a menu is open: the menu is touched directly, and a held button
           is let go. */}
-      {touch && playing && !top && !page && <TouchController onButton={onTouch} onMenu={() => openMenu.current()} />}
+      {touch && playing && !top && !page && loaded && (
+        <TouchController system={loaded.game.system} onButton={onTouch} onMenu={() => openMenu.current()} />
+      )}
 
       {quality && <QualityChip notice={quality} />}
 

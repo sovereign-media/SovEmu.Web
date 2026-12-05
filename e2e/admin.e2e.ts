@@ -54,19 +54,25 @@ test("the Streaming page tests this browser's connection to a game port", async 
   await page.goto("/admin/streaming/");
   await expect(page.getByRole("heading", { name: "Streaming", level: 1 })).toBeVisible();
   await expect(page.getByText("SovEmu__Streaming__Video__Kbps", { exact: true }).first()).toBeVisible();
-  // The startup encoder test: VP8 on libvpx (one thread by default) is in every build, and timed.
+  // The startup encoder test: VP9 on libvpx (one thread by default), the codec every session
+  // streams, is in every build, and timed.
   const encoders = page.getByRole("region", { name: "Encoders" });
-  const vp8 = encoders.getByRole("row", { name: /VP8 \(libvpx\)/ });
-  await expect(vp8.getByText(/^\d+ CPU threads?$/)).toBeVisible();
-  await expect(vp8.getByText("Works")).toBeVisible();
-  await expect(vp8.getByText(/^\d+\.\d\d ms$/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Test this browser" }).click();
-  // A real connection-test worker on a game port, over UDP on this machine.
-  await expect(page.getByText("This browser reaches the game streams.")).toBeVisible({ timeout: 20_000 });
-  // Direct either way: to the game port from a checkout's server, through the address STUN found
-  // from a container's.
-  await expect(page.getByText(/^Direct(,| to the game port)/)).toBeVisible();
-  await expect(page.getByText(/^\d+ of 10$/)).toBeVisible();
+  const vp9 = encoders.getByRole("row", { name: /VP9 \(libvpx\)/ });
+  await expect(vp9.getByText(/^\d+ CPU threads?$/)).toBeVisible();
+  await expect(vp9.getByText("Works")).toBeVisible();
+  await expect(vp9.getByText(/^\d+\.\d\d ms$/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  // A real connection-test worker on a game port, over UDP on this machine: the report comes back
+  // with its round trip and pings, and the button offers another run.
+  await expect(page.getByRole("button", { name: "Test again" })).toBeVisible({ timeout: 20_000 });
+  const report = page.getByRole("region", { name: "Connection test" });
+  await expect(report.getByRole("alert")).toHaveCount(0);
+  await expect(report.getByText("Round trip", { exact: true })).toBeVisible();
+  await expect(report.getByText(/^\d+ of \d+$/)).toBeVisible();
+  // Straight to the game port, never through the relay, from a server on this machine.
+  await expect(report.getByText("TURN server", { exact: true }).locator("xpath=following-sibling::dd[1]")).toHaveText(
+    "No",
+  );
 });
 
 test("the Client errors page groups what the apps reported, and opens a group", async ({ page }) => {

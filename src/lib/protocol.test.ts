@@ -225,6 +225,18 @@ describe("the control channel, worker to client", () => {
     });
   });
 
+  it("reads the connection test's verdict as the server words it", () => {
+    expect(decodeControl(vector("test_result"))).toEqual({
+      type: "test_result",
+      result: {
+        level: "limited",
+        line: "Games will play here, at a lower picture quality: they would start at 6.5 Mbit/s, of the 12.5 Mbit/s this server sends at most.",
+      },
+    });
+    // Nothing to show: no verdict.
+    expect(decodeControl('{"type":"test_result","level":"good"}')).toBeNull();
+  });
+
   it("reads a notice as the worker words it", () => {
     expect(decodeControl(vector("notice"))).toEqual({
       type: "notice",

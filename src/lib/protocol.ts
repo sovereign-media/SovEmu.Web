@@ -314,11 +314,23 @@ export interface Notice {
   line: string;
 }
 
+/**
+ * The connection test's verdict (`test_result`, SovEmu's docs/GAMEPLAY.md section 9): what the
+ * check found means for a game, as the server judges it. Shown as it is; `level` picks the icon
+ * and nothing else.
+ */
+export interface TestResult {
+  /** `good`, `limited` or `slow`; another from a newer server as it came. */
+  level: string;
+  line: string;
+}
+
 export type ControlOut =
   | { type: "link"; link: Link }
   | { type: "pipeline"; pipeline: Pipeline }
   | { type: "loading"; loading: Loading }
-  | { type: "notice"; notice: Notice };
+  | { type: "notice"; notice: Notice }
+  | { type: "test_result"; result: TestResult };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -391,6 +403,10 @@ export function decodeControl(text: string): ControlOut | null {
     const line = str(message.line);
     // A notice with nothing to say is not shown.
     return line ? { type: "notice", notice: { kind: str(message.kind), line } } : null;
+  }
+  if (message.type === "test_result") {
+    const line = str(message.line);
+    return line ? { type: "test_result", result: { level: str(message.level), line } } : null;
   }
   return null;
 }

@@ -1,6 +1,7 @@
 // The Account screen, the avatar's in the dock and the tab bar, laid out as the apps' Account is:
 // the heading, then two tabs. Profile is who is signed in (the initials, the name and role,
-// Sign in a TV and Sign out) beside the facts about the account and this browser; Settings is
+// Sign in a TV and Sign out) beside the facts about the account and this browser, and the
+// connection test; Settings is
 // this browser's own choice of music and the ways into controllers and display filters. The tab
 // is kept in the URL (`?tab=settings`), so a reload or a link opens it. B goes home.
 //
@@ -47,6 +48,7 @@ import { go } from "../../lib/go";
 import { listenNav } from "../../lib/nav";
 import { setPref, usePref } from "../../lib/prefs";
 import { initials } from "../../lib/systems";
+import { ConnectionTest } from "../ConnectionTest";
 import { DisplayFiltersDialog } from "../DisplayFiltersDialog";
 import { ControllersOverlay } from "../play/ControllersPage";
 import Shell from "../Shell";
@@ -162,7 +164,7 @@ function Identity({ name, role }: IdentityProps) {
 
 type FactsProps = { account: UseQueryResult<AccountInfo> };
 
-/** The facts: the account's, then this browser's and its server's. Read, never focused. */
+/** The facts: the account's, then this browser's and its server's; then the connection test. */
 function Facts({ account }: FactsProps) {
   const me = account.data?.me;
   const build = account.data?.buildInfo;
@@ -188,6 +190,11 @@ function Facts({ account }: FactsProps) {
           value={fact(build && withCommit(build.version, build.revision))}
         />
         <FactRow icon={Timer} label="Server uptime" value={fact(build && uptimeSince(build.startedAt))} />
+      </div>
+      <div aria-hidden className="hidden h-px bg-white/10 md:block" />
+      <div className={CARD}>
+        <SectionHeading>Connection test</SectionHeading>
+        <ConnectionTest />
       </div>
     </section>
   );

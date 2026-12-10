@@ -64,8 +64,10 @@ import { FilterPreview, pictureSize } from "./FilterPreview";
 import { GameOverlay, releaseYear } from "./GameOverlay";
 import { type LoadingProgress, LoadingScreen, type StartChoice } from "./LoadingScreen";
 import { QualityChip } from "./QualityChip";
+import { RotatePrompt } from "./RotatePrompt";
 import { STATS_WARNING, StatsOverlay } from "./StatsOverlay";
 import { TouchController } from "./TouchController";
+import { useUprightPhone } from "./useLandscape";
 import { usePadFocus } from "./usePadFocus";
 import { useWakeLock } from "./useWakeLock";
 
@@ -169,6 +171,9 @@ function Player() {
   choosing.current = choice !== null;
   // On-screen controls: wanted on a touch screen with no pad or keyboard (the Android app's rule).
   const [touch, setTouch] = useState(false);
+  // A phone held upright is asked to turn, until it does or the player keeps it so for this game.
+  const upright = useUprightPhone();
+  const [keepUpright, setKeepUpright] = useState(false);
   const inputs = useRef<InputState | null>(null);
   const openMenu = useRef<() => void>(() => {});
   const onTouch = useCallback((button: ButtonName, down: boolean) => inputs.current?.touch(button, down), []);
@@ -868,6 +873,8 @@ function Player() {
       {touch && playing && !top && !page && loaded && (
         <TouchController system={loaded.game.system} onButton={onTouch} onMenu={() => openMenu.current()} />
       )}
+
+      {upright && !keepUpright && !top && !page && <RotatePrompt onDismiss={() => setKeepUpright(true)} />}
 
       {quality && <QualityChip notice={quality} />}
 

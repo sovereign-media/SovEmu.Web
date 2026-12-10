@@ -376,7 +376,7 @@ function Games() {
         </header>
 
         {shown.length ? (
-          <div ref={grid} className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-6">
+          <div ref={grid} className="tv-scale grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-6">
             {shown.map((g, i) => (
               <GameCard
                 key={g.id}

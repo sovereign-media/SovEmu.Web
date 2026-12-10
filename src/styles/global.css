@@ -149,3 +149,9 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Drawn at the TV apps' scale: the cards and their gaps are the TV's share of the window
+   (lib/tvScale.ts sets `--tv-scale`), so a monitor shows as many games a row as a TV. */
+@utility tv-scale {
+  zoom: var(--tv-scale, 1);
+}

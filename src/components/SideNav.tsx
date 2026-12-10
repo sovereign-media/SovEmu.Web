@@ -1,19 +1,18 @@
 // The navigation, after Sovereign's: on a monitor a floating dock on the left edge (icons at
 // rest, labelled pills on hover or keyboard focus), on a phone a tab bar along the bottom. The
 // SovEmu wordmark sits in the corner above the dock. Entries: Home; Systems, a menu nested by
-// maker, as the Android app lists them, then the BIOS check; the account, the avatar, which
+// maker, as the Android app lists them; the account, the avatar, which
 // opens the Account screen (settings, signing in a TV, sign out); and for admins
 // the gear, the admin menu: a submenu per section (Library ▸ Library, Patches …;
 // `lib/adminNav.ts`).
 // Menus are Radix DropdownMenus.
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Gamepad2, House, Microchip, Search, Settings, UserRound } from "lucide-react";
+import { ChevronRight, Gamepad2, House, Search, Settings, UserRound } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ADMIN_NAV_GROUPS, type AdminNavItem, findAdminNavGroup, findAdminNavItem } from "../lib/adminNav";
 import type { SystemSummary, User } from "../lib/api";
-import { biosHref } from "../lib/bios";
 import { q } from "../lib/data";
 import { underTouch } from "../lib/modality";
 import { groupByMaker, initials, systemBadge } from "../lib/systems";
@@ -169,7 +168,6 @@ function Avatar({ name, shape, current }: AvatarProps) {
 /** The entries, shared by the dock and the tab bar so the two cannot drift apart. */
 function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
   const withGames = systems.filter((s) => s.gameCount > 0);
-  const biosMissing = systems.filter((s) => s.biosMissing).length;
   const link = (href: string, label: string, icon: ReactNode, current: boolean) =>
     shape === "dock" ? (
       <a
@@ -207,14 +205,6 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
         ) : (
           <p className="px-4 py-2 text-sm text-slate-500">No games yet.</p>
         )}
-        <DropdownMenu.Separator className="my-1 h-px bg-edge" />
-        <DropdownMenu.Item asChild className={ROW}>
-          <a href={biosHref(!!user?.isAdmin)}>
-            <Microchip />
-            <span className="flex-1">BIOS files</span>
-            {biosMissing > 0 && <span className="text-xs text-amber-300 tabular-nums">{biosMissing} missing</span>}
-          </a>
-        </DropdownMenu.Item>
       </MenuEntry>
       {shape === "dock" && <div className="mx-2 my-1 h-px bg-white/10" />}
       {link(

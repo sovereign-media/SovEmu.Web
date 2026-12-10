@@ -15,13 +15,13 @@ type TabStripProps = { children: ReactNode; label: string };
 
 export function TabStrip({ children, label }: TabStripProps) {
   return (
-    <div
-      role="toolbar"
+    // A group (a fieldset), not a toolbar: each chip is its own Tab stop, with no arrow-key roving.
+    <fieldset
       aria-label={label}
-      className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-white/10 bg-surface/90 p-1 shadow-xl backdrop-blur-md"
+      className="m-0 flex min-w-0 w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-white/10 bg-surface/90 p-1 shadow-xl backdrop-blur-md"
     >
       {children}
-    </div>
+    </fieldset>
   );
 }
 

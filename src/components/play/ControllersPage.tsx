@@ -141,6 +141,7 @@ export function ControllersPage({ input: given, system: opened, onClose, navEnab
     <div
       ref={panel}
       role="dialog"
+      aria-modal="true"
       aria-label="Controllers"
       className={cn(
         "flex max-h-[96dvh] flex-col rounded-2xl border border-edge bg-panel p-5",
@@ -326,7 +327,7 @@ function DeviceList({
                     type="button"
                     data-first={i === 0 && port === d.port ? true : undefined}
                     aria-pressed={d.port === port}
-                    aria-label={`Player ${port + 1}`}
+                    aria-label={`${d.info.name} as player ${port + 1}`}
                     onClick={() => {
                       input.setPort(d.key, port);
                       onPlayer();

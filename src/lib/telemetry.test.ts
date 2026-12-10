@@ -9,7 +9,7 @@ describe("the telemetry page", () => {
     expect(exportText(base, now)).toEqual({ tone: "quiet", text: "No export yet" });
     expect(exportText({ ...base, lastAt: now / 1000 - 60, ok: true, exports: 12 }, now)).toEqual({
       tone: "good",
-      text: "Sent 1 min ago · 12 exports, 0 failed",
+      text: "Sent 1 minute ago · 12 exports, 0 failed",
     });
     expect(exportText({ ...base, lastAt: now / 1000, exports: 1, failures: 1 }, now)).toEqual({
       tone: "bad",

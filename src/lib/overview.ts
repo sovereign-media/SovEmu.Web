@@ -13,7 +13,7 @@ export function uptimeText(startedAt: number, now = Date.now()): string {
   return `${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/** The last library scan: "Scanning now", "Last scan 2 h ago", or how it failed. */
+/** The last library scan: "Scanning now", "Last scan 2 hours ago", or how it failed. */
 export function scanText(jobs: Overview["jobs"], now = Date.now()): { text: string; failed: boolean } {
   const scan = jobs.find((j) => j.name === "SCAN");
   if (scan?.running) return { text: "Scanning now", failed: false };

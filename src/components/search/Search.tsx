@@ -12,6 +12,7 @@ import type { Game, SearchGroup, SystemSummary } from "../../lib/api";
 import { q } from "../../lib/data";
 import { go } from "../../lib/go";
 import type { Focus } from "../../lib/home";
+import { scrollMotion } from "../../lib/motion";
 import { listenNav } from "../../lib/nav";
 import { FIELD, fieldFocus, moveSearch, SEARCH_DELAY_MS } from "../../lib/search";
 import { GameCard, Row } from "../home/Row";
@@ -62,7 +63,7 @@ function SearchScreen() {
     field.current?.blur();
     document
       .querySelector(`[data-row="${at}"][data-col="${col}"]`)
-      ?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+      ?.scrollIntoView({ block: "center", inline: "nearest", behavior: scrollMotion() });
   }, [at, col]);
 
   useEffect(() => {
@@ -113,7 +114,7 @@ function SearchScreen() {
               setText("");
             }
           }}
-          className="h-12 w-full rounded-full border border-white/15 bg-black/30 pr-12 pl-12 text-base text-slate-100 outline-none placeholder:text-slate-500 focus:border-accent [&::-webkit-search-cancel-button]:hidden"
+          className="h-12 w-full rounded-full border border-white/15 bg-black/30 pr-12 pl-12 text-base text-slate-100 outline-none placeholder:text-slate-500 focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/60 [&::-webkit-search-cancel-button]:hidden"
         />
         {text && (
           <button
@@ -131,6 +132,13 @@ function SearchScreen() {
       </div>
       <p className="mt-4 h-5 text-sm text-slate-400" aria-live="polite">
         {error ?? (results?.length === 0 ? "No games match. Try fewer words." : "")}
+        {/* What a screen reader hears when results arrive; the rows below show them. */}
+        {!error && !!results?.length && (
+          <span className="sr-only">
+            {results.length === 1 ? "1 game" : `${results.length} games`} in{" "}
+            {groups.length === 1 ? "1 system" : `${groups.length} systems`}
+          </span>
+        )}
       </p>
       {/* A row per system, edge to edge as Home's rows are. */}
       <div className="-mx-6 mt-4 grid gap-6 md:-mx-8">

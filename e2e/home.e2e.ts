@@ -104,7 +104,7 @@ test("a system page's header shares the brand's line, its count beside the contr
   const brand = await page.getByRole("link", { name: "SovEmu home" }).boundingBox();
   const heading = await name.boundingBox();
   const count = await page.locator("[data-game-count]").boundingBox();
-  const controls = await page.getByRole("toolbar", { name: "Sort, filter and jump" }).boundingBox();
+  const controls = await page.getByRole("group", { name: "Sort, filter and jump" }).boundingBox();
   if (!brand || !heading || !count || !controls) throw new Error("the header is not laid out");
   const middle = (b: { y: number; height: number }) => b.y + b.height / 2;
   // On the brand's line, after it.

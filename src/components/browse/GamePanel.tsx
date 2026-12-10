@@ -23,6 +23,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { AUTO_SLOT, type Game, type SaveSlot, type SystemSummary } from "../../lib/api";
 import { esrbLabel, stars } from "../../lib/esrb";
 import { maxPlayers, partsLabel } from "../../lib/games";
+import { reducedMotion } from "../../lib/motion";
 import { formatBytes } from "../../lib/numbers";
 import { ago, agoFromSqlite } from "../../lib/time";
 import { Button } from "../ui/button";
@@ -41,7 +42,8 @@ function Art({ game, color, short }: ArtProps) {
   useEffect(() => {
     setVideo(false);
     setPlaying(false);
-    if (!game.video) return;
+    // For less motion the still stays: no looping video.
+    if (!game.video || reducedMotion()) return;
     const t = setTimeout(() => setVideo(true), 900);
     return () => clearTimeout(t);
   }, [game.id]);
@@ -68,6 +70,7 @@ function Art({ game, color, short }: ArtProps) {
       )}
       {video && game.video && (
         <video
+          aria-hidden
           src={game.video}
           autoPlay
           muted
@@ -86,7 +89,8 @@ function Art({ game, color, short }: ArtProps) {
         <img
           src={game.cover ?? game.thumb ?? undefined}
           alt=""
-          className="absolute bottom-3 left-5 h-1/2 rounded-md object-contain shadow-2xl"
+          // A 3:4 box half the artwork's height, the cover fitted inside it, as the Android app's.
+          className="absolute bottom-3 left-5 aspect-[3/4] h-1/2 rounded-md object-contain"
         />
       )}
     </div>
@@ -199,7 +203,9 @@ export function GamePanel({ game, system, slots, onClose, onPlay, onFavourite, o
             {shown.description && <p className="text-sm leading-relaxed text-slate-300">{shown.description}</p>}
             {slots.length > 0 && (
               <div>
-                <p className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">Start from a save</p>
+                <h3 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                  Start from a save
+                </h3>
                 <div className="flex flex-wrap gap-3">
                   {slots.map((s) => {
                     const name = s.slot === AUTO_SLOT ? "Auto save" : `Slot ${s.slot}`;

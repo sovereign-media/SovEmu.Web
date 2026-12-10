@@ -94,14 +94,16 @@ export function GameCollections({ game, onFavourite }: GameCollectionsProps) {
     <>
       <Button
         variant="outline"
+        // One name, pressed or not: the visible words change, as the Android app's do.
+        aria-label="Favourite"
         aria-pressed={game.favourite}
         title={game.favourite ? "Remove from favourites" : undefined}
         onClick={toggleFavourite}
       >
-        <Heart className={cn(game.favourite && "fill-red-300 text-red-300")} />
+        <Heart className={cn(game.favourite && "text-red-300")} />
         {game.favourite ? "Favourite" : "Add to favourites"}
       </Button>
-      <Button variant="outline" onClick={() => setDrawer(true)}>
+      <Button variant="outline" aria-haspopup="dialog" onClick={() => setDrawer(true)}>
         <ListPlus /> Collections
         {inMenu > 0 && <span className="text-xs text-slate-400 tabular-nums">{inMenu}</span>}
       </Button>
@@ -185,7 +187,9 @@ function CollectionsDrawer({
           <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto p-5">
             <p className="text-sm text-slate-300">{title}</p>
             {collections === null && !error ? (
-              <p className="text-sm text-slate-500">Loading…</p>
+              <p role="status" className="text-sm text-slate-500">
+                Loading…
+              </p>
             ) : !collections?.length ? (
               <p className="text-sm text-slate-500">No collections yet: name one below to start it with this game.</p>
             ) : (
@@ -217,7 +221,11 @@ function CollectionsDrawer({
                 <FolderPlus /> Create
               </Button>
             </form>
-            {error && <p className="text-sm text-red-300">{error}</p>}
+            {error && (
+              <p role="alert" className="text-sm text-red-300">
+                {error}
+              </p>
+            )}
           </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>

@@ -58,7 +58,9 @@ export function DisplayFiltersDialog({ open, onOpenChange, systems }: Props) {
       }}
     >
       {filters.isError ? (
-        <p className="px-3 py-2 text-sm text-red-300">Could not load your filters: {filters.error.message}</p>
+        <p role="alert" className="px-3 py-2 text-sm text-red-300">
+          Could not load your filters: {filters.error.message}
+        </p>
       ) : system ? (
         <div className="grid gap-0.5">
           {FILTERS.map(({ mode, label }) => {
@@ -70,10 +72,11 @@ export function DisplayFiltersDialog({ open, onOpenChange, systems }: Props) {
                 autoFocus={current}
                 disabled={choose.isPending}
                 onClick={() => choose.mutate({ system: system.id, mode }, { onSuccess: () => setChosen(null) })}
+                aria-current={current ? "true" : undefined}
                 className={ROW}
               >
                 <span className="flex-1 text-base text-white">{label}</span>
-                {current && <Check aria-label="Selected" className="size-[18px] text-slate-200" />}
+                {current && <Check className="size-[18px] text-slate-200" />}
               </button>
             );
           })}
@@ -82,7 +85,9 @@ export function DisplayFiltersDialog({ open, onOpenChange, systems }: Props) {
           </button>
         </div>
       ) : !shown.length ? (
-        <p className="px-3 py-2 text-sm text-slate-400">{filters.data ? "No games yet." : "Loading…"}</p>
+        <p role="status" className="px-3 py-2 text-sm text-slate-400">
+          {filters.data ? "No games yet." : "Loading…"}
+        </p>
       ) : (
         <ul className="grid max-h-[440px] gap-0.5 overflow-y-auto">
           {shown.map((s) => (
@@ -97,7 +102,11 @@ export function DisplayFiltersDialog({ open, onOpenChange, systems }: Props) {
           ))}
         </ul>
       )}
-      {choose.isError && <p className="px-3 pt-2 text-sm text-red-300">Not saved: {choose.error.message}</p>}
+      {choose.isError && (
+        <p role="alert" className="px-3 pt-2 text-sm text-red-300">
+          Not saved: {choose.error.message}
+        </p>
+      )}
     </Dialog>
   );
 }

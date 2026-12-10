@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, Gamepad2, Info, LayoutGrid } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../../lib/api";
 import { byline, heroAdvance, heroArt, heroStep } from "../../lib/home";
+import { reducedMotion } from "../../lib/motion";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 
@@ -47,6 +48,8 @@ export function Hero({
   empty,
 }: HeroProps) {
   const [hovered, setHovered] = useState(false);
+  // Focus inside (a keyboard on Details, a screen reader on the copy) holds the slide too.
+  const [focusWithin, setFocusWithin] = useState(false);
   const touch = useRef<number | null>(null);
   const n = games.length;
   const go = (dir: -1 | 1) => n && onIndex(heroStep(index, dir, n));
@@ -54,10 +57,11 @@ export function Hero({
   // Auto-advance, up to the last game; any change of slide restarts the clock.
   useEffect(() => {
     const next = heroAdvance(index, n);
-    if (next === null || hovered || paused) return;
+    // A player who asked for less motion keeps the slide they are on: the dots and arrows move it.
+    if (next === null || hovered || focusWithin || paused || reducedMotion()) return;
     const t = setTimeout(() => onIndex(next), ADVANCE_MS);
     return () => clearTimeout(t);
-  }, [index, n, hovered, paused, onIndex]);
+  }, [index, n, hovered, focusWithin, paused, onIndex]);
 
   // Beside the dock (md and up) the hero runs under it to the screen's edge, so the dock floats
   // over one picture instead of sitting in a strip of its own; what the hero holds keeps clear.
@@ -85,7 +89,7 @@ export function Hero({
   const game = games[at];
   const line = byline(game);
   const arrow =
-    "hidden cursor-pointer rounded-full bg-black/40 p-1.5 text-white backdrop-blur-sm transition-colors hover:bg-black/70 sm:block";
+    "absolute top-1/2 hidden size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-black/40 text-white transition-colors hover:bg-black/70 sm:grid";
   return (
     <section
       aria-roledescription="carousel"
@@ -93,6 +97,8 @@ export function Hero({
       className={box}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocusWithin(false)}
       onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
         if (touch.current === null) return;
@@ -166,44 +172,47 @@ export function Hero({
         </div>
       </div>
 
-      {/* The arrows sit with the dots, clear of the copy; each is there only where there is a
-          game to go to (hidden, not removed, so the dots never shift). */}
+      {/* As the Android app's on a tablet: an arrow at either side, halfway down, only where there
+          is a game to go to (the left one clear of the dock it runs under), and the dots in the
+          bottom-right corner. */}
+      {n > 1 && at > 0 && (
+        <button
+          type="button"
+          onClick={() => go(-1)}
+          aria-label="Previous game"
+          className={cn(arrow, "left-3 md:left-[4.75rem]")}
+        >
+          <ChevronLeft className="size-6" aria-hidden />
+        </button>
+      )}
+      {n > 1 && at < n - 1 && (
+        <button type="button" onClick={() => go(1)} aria-label="Next game" className={cn(arrow, "right-3")}>
+          <ChevronRight className="size-6" aria-hidden />
+        </button>
+      )}
       {n > 1 && (
-        <div className="absolute right-4 bottom-4 flex items-center gap-1 sm:right-6 sm:bottom-6">
-          <button
-            type="button"
-            onClick={() => go(-1)}
-            aria-label="Previous game"
-            className={cn(arrow, at === 0 && "invisible")}
-          >
-            <ChevronLeft className="size-5" />
-          </button>
+        <fieldset
+          aria-label="Choose a featured game"
+          className="absolute right-6 bottom-6 m-0 flex min-w-0 items-center border-0 p-0"
+        >
           {games.map((g, i) => (
             <button
               key={g.id}
               type="button"
               aria-label={`Show ${g.title}`}
-              aria-current={i === at}
+              aria-current={i === at ? "true" : undefined}
               onClick={() => onIndex(i)}
               className="group flex h-6 cursor-pointer items-center px-[3px]"
             >
               <span
                 className={cn(
-                  "block h-2 rounded-full transition-all",
+                  "block h-2 rounded-full transition-all motion-reduce:transition-none",
                   i === at ? "w-5 bg-white" : "w-2 bg-white/40 group-hover:bg-white/70",
                 )}
               />
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => go(1)}
-            aria-label="Next game"
-            className={cn(arrow, at === n - 1 && "invisible")}
-          >
-            <ChevronRight className="size-5" />
-          </button>
-        </div>
+        </fieldset>
       )}
     </section>
   );

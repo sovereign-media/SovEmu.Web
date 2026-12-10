@@ -23,6 +23,7 @@ import {
   stickInputs,
   toMapping,
 } from "./controllers";
+import { touchOnlyDevice } from "./modality";
 import { type Analog, type ButtonName, bit, CENTRED, type Hotkeys, MAX_PORTS } from "./protocol";
 
 const STICK_THRESHOLD = 0.5;
@@ -175,13 +176,18 @@ export class InputState {
     return (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter((p): p is Gamepad => !!p);
   }
 
-  /** The keyboard and every connected gamepad, with their players. */
+  /**
+   * The keyboard and every connected gamepad, with their players. A device with only a touch
+   * screen lists its keyboard once a key has been pressed: a page cannot see whether one is
+   * attached, and a tablet with none would otherwise show one.
+   */
   devices(): Device[] {
     const pads = this.pads().map((pad) => {
       const key = `pad:${pad.index}`;
       return { key, info: this.identify(pad.id), port: this.players.join(key) };
     });
     const keyboard = { id: KEYBOARD, name: "Keyboard", family: "generic" as const };
+    if (touchOnlyDevice() && !this.keyboardUsed) return pads;
     return [{ key: KEYBOARD, info: keyboard, port: this.keyboardPort }, ...pads];
   }
 

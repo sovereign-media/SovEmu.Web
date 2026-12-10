@@ -91,7 +91,7 @@ export function FilterDrawer({
                 onKeyDown={(e) => e.key === "Enter" && onClose()}
                 placeholder="Search titles, makers, genres"
                 aria-label="Search games"
-                className="h-10 w-full rounded-full border border-white/15 bg-black/30 pr-4 pl-9 text-sm outline-none focus:border-accent"
+                className="h-10 w-full rounded-full border border-white/15 bg-black/30 pr-4 pl-9 text-sm outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/60"
               />
             </label>
             <div className="grid grid-cols-2 gap-x-3 gap-y-4">

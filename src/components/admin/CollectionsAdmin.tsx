@@ -67,10 +67,10 @@ function SharedCollection({ c }: SharedCollectionProps) {
         )}
         {!c.declared && (
           <span className="ml-auto flex gap-2">
-            <Button variant="outline" onClick={() => setRenaming(true)}>
+            <Button variant="outline" aria-label={`Rename ${c.name}`} onClick={() => setRenaming(true)}>
               <Pencil /> Rename
             </Button>
-            <Button variant="outline" onClick={() => setDeleting(true)}>
+            <Button variant="outline" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(true)}>
               <Trash2 /> Delete
             </Button>
           </span>

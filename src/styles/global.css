@@ -42,6 +42,10 @@
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
+/* Under a finger (lib/modality.ts): what a list highlights for the keyboard and the pad, it does
+   not show to touch, as the Android app's phones and tablets show no focus. */
+@custom-variant touch (&:where([data-input="touch"] *));
+
 @theme {
   /* Roboto, then the system's sans (Tailwind's own stack) while it loads or for a character it
      lacks. Monospace (codes, stats) keeps Tailwind's --font-mono. */
@@ -125,4 +129,23 @@
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* A player who asked for less motion gets none: no slides, spins, fades or smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: it must win over every component's own motion */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: it must win over every component's own motion */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: it must win over every component's own motion */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: it must win over every component's own motion */
+    scroll-behavior: auto !important;
+  }
 }

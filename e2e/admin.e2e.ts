@@ -316,7 +316,7 @@ test("a shared collection is filled from a game's panel and reaches everyone's H
   await expect(page.getByText("SovEmu__Collections__0__Games__0=nes/Stand-in Quest (USA).nes")).toBeVisible();
   await page.getByRole("button", { name: "Take Stand-in Quest out" }).click();
   await expect(shared).toContainText("No games yet");
-  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete Family night" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("None yet.")).toBeVisible();
 });

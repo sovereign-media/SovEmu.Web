@@ -6,10 +6,13 @@ import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { queryClient } from "./lib/data";
 import { trackModality } from "./lib/modality";
+import { trackTvScale } from "./lib/tvScale";
 import { router } from "./router";
 
 // Touch or keys: whether lists show a highlighted row (lib/modality.ts).
 trackModality(document.documentElement, window, (query) => matchMedia(query).matches);
+// The game grids' and rows' scale, the TV apps' share of the window (lib/tvScale.ts).
+trackTvScale(document.documentElement, window);
 
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>

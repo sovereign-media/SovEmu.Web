@@ -54,6 +54,8 @@ export function Dialog({
             "fixed top-1/2 left-1/2 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-white/10 bg-panel/95 p-3 shadow-2xl backdrop-blur outline-none",
             className,
           )}
+          // With no description, say so (Radix's way), rather than reading the title twice.
+          {...(description ? {} : { "aria-describedby": undefined })}
           {...contentProps}
         >
           <div className="flex items-center gap-2 px-3 pt-1 pb-2">
@@ -73,9 +75,7 @@ export function Dialog({
             <DialogPrimitive.Description className="px-3 pb-2 text-sm text-slate-400">
               {description}
             </DialogPrimitive.Description>
-          ) : (
-            <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
-          )}
+          ) : null}
           {children}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -472,4 +472,5 @@ export function Field({ label, children }: FieldProps) {
   );
 }
 
-export const inputClass = "rounded-md border border-edge bg-surface px-3 py-2 outline-none focus:border-accent";
+export const inputClass =
+  "rounded-md border border-edge bg-surface px-3 py-2 outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/60";

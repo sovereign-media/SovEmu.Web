@@ -99,7 +99,14 @@ function ButtonRow({ button, label, mapping, controller, locked, onBind, onFocus
       <span className="font-medium">{label}</span>
       {keyboard ? (
         <span className="flex items-center gap-2">
-          <Button variant="outline" size="sm" disabled={locked} onClick={press} className="min-w-28">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={locked}
+            onClick={press}
+            aria-label={`${label}: ${waiting ? "press a key" : inputs.map((i) => inputLabel(i, null)).join(", ") || "not bound"}`}
+            className="min-w-28"
+          >
             <Keyboard />{" "}
             {waiting
               ? "Press a key (tap Escape to cancel)…"
@@ -253,7 +260,12 @@ function Controllers() {
           </p>
         )}
         {message && (
-          <p className={cn("mt-3 text-sm", message.error ? "text-red-300" : "text-emerald-300")}>{message.text}</p>
+          <p
+            role={message.error ? "alert" : "status"}
+            className={cn("mt-3 text-sm", message.error ? "text-red-300" : "text-emerald-300")}
+          >
+            {message.text}
+          </p>
         )}
       </section>
 

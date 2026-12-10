@@ -90,8 +90,9 @@ function Logs() {
                 {l.session && (
                   <button
                     type="button"
-                    className="text-violet-300 hover:underline"
+                    className="cursor-pointer text-violet-300 hover:underline"
                     title="Show only this session"
+                    aria-label={`Show only session ${l.session.slice(0, 8)}`}
                     onClick={() => setSession(l.session ?? "")}
                   >
                     [{l.session.slice(0, 8)}]

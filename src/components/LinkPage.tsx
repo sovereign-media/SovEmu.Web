@@ -25,7 +25,12 @@ export default function LinkPage() {
   const [code, setCode] = useState(() => formatCode(new URLSearchParams(location.search).get("user_code") ?? ""));
   const approve = useMutation({ mutationFn: api.approveDeviceCode });
 
-  if (!user) return null;
+  if (!user)
+    return (
+      <p role="status" className="sr-only">
+        Loading
+      </p>
+    );
 
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();

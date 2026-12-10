@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Game, RecentGame, SystemSummary } from "../../lib/api";
 import { CARD_HEIGHT, cardArt, cardAspect, nextScroll } from "../../lib/home";
+import { scrollMotion } from "../../lib/motion";
 import { systemBadge } from "../../lib/systems";
 import { agoFromSqlite } from "../../lib/time";
 import { cn } from "../ui/cn";
@@ -25,9 +26,9 @@ export function Row({ title, icon, children }: RowProps) {
   }, []);
   const scroll = (dir: -1 | 1) => {
     const v = strip.current;
-    if (v) v.scrollTo({ left: nextScroll(v.scrollLeft, v.clientWidth, v.scrollWidth, dir), behavior: "smooth" });
+    if (v) v.scrollTo({ left: nextScroll(v.scrollLeft, v.clientWidth, v.scrollWidth, dir), behavior: scrollMotion() });
   };
-  const arrow = "rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white";
+  const arrow = "cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white";
   return (
     <section aria-label={title} className="min-w-0">
       <div className="mb-3 flex items-center justify-between px-8">
@@ -35,8 +36,9 @@ export function Row({ title, icon, children }: RowProps) {
           {icon}
           {title}
         </h2>
+        {/* For a mouse, which cannot swipe a row; a finger swipes it, as on the Android app. */}
         {overflows && (
-          <div className="flex gap-1">
+          <div className="flex gap-1 touch:hidden">
             <button type="button" aria-label={`Scroll ${title} left`} onClick={() => scroll(-1)} className={arrow}>
               <ChevronLeft className="size-5" />
             </button>
@@ -84,12 +86,15 @@ export function GameCard({ game, row, col, wide, focused, color, short, systemNa
       data-row={row}
       data-col={col}
       onClick={onOpen}
+      aria-haspopup="dialog"
       className="group grid shrink-0 cursor-pointer gap-2 text-left outline-none"
       style={{ width: height * aspect }}
     >
       <div
         className={cn(
           "relative grid place-items-center overflow-hidden rounded-xl border border-white/10 shadow-xl transition-all duration-200",
+          // The Tab key's focus shows as the pad's does.
+          "group-focus-visible:ring-4 group-focus-visible:ring-white/80",
           ring(focused),
         )}
         style={{
@@ -143,11 +148,12 @@ export function SystemCard({ system: s, row, col, focused, onOpen }: SystemCardP
       data-row={row}
       data-col={col}
       onClick={onOpen}
-      className="grid w-56 shrink-0 cursor-pointer gap-2 text-left outline-none"
+      className="group grid w-56 shrink-0 cursor-pointer gap-2 text-left outline-none"
     >
       <div
         className={cn(
           "relative h-32 overflow-hidden rounded-2xl border border-white/10 shadow-xl transition-all duration-200",
+          "group-focus-visible:ring-4 group-focus-visible:ring-white/80",
           ring(focused),
         )}
         style={{ background: `linear-gradient(135deg, ${s.color}, color-mix(in srgb, ${s.color} 35%, black))` }}

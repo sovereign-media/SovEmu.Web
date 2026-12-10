@@ -22,6 +22,7 @@ export default function Shell({ children }: ShellProps) {
   const background = useQuery({ ...q.background(), enabled: signedIn }).data ?? null;
   return (
     <TooltipProvider>
+      <SkipToContent />
       {/* Behind every screen; a screen that fills itself (the player) covers it. */}
       {background && (
         <div
@@ -34,6 +35,28 @@ export default function Shell({ children }: ShellProps) {
       <Toasts>{children}</Toasts>
       {signedIn && <OpenInApp />}
     </TooltipProvider>
+  );
+}
+
+/**
+ * The first stop for the Tab key: past the navigation to the screen itself (its `<main>`), shown
+ * only while it has the focus.
+ */
+function SkipToContent() {
+  const skip = () => {
+    const main = document.querySelector<HTMLElement>("main");
+    if (!main) return;
+    if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+    main.focus();
+  };
+  return (
+    <button
+      type="button"
+      onClick={skip}
+      className="sr-only cursor-pointer focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-white"
+    >
+      Skip to content
+    </button>
   );
 }
 

@@ -44,9 +44,14 @@ export function CopyButton({ text, label = "Copy", disabled }: CopyButtonProps) 
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <Button variant="outline" onClick={copy} disabled={disabled}>
-      {copied ? <Check /> : <Copy />} {copied ? "Copied" : label}
-    </Button>
+    <>
+      <Button variant="outline" onClick={copy} disabled={disabled}>
+        {copied ? <Check /> : <Copy />} {copied ? "Copied" : label}
+      </Button>
+      <span role="status" className="sr-only">
+        {copied ? "Copied" : ""}
+      </span>
+    </>
   );
 }
 

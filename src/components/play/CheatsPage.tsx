@@ -40,7 +40,11 @@ export function CheatsPage({ gameId }: CheatsPageProps) {
 
   return (
     <div className="grid max-h-[520px] gap-1 overflow-y-auto">
-      {cheats.isPending && <p className="p-3 text-sm text-slate-400">Loading cheats…</p>}
+      {cheats.isPending && (
+        <p role="status" className="p-3 text-sm text-slate-400">
+          Loading cheats…
+        </p>
+      )}
       {list?.length === 0 && <p className="p-3 text-sm text-slate-400">No cheats for this game yet. Add one below.</p>}
       {list?.map((c, i) => (
         <CheatRow
@@ -74,7 +78,11 @@ export function CheatsPage({ gameId }: CheatsPageProps) {
           <Check /> Add cheat
         </Button>
       </form>
-      {message && <p className="p-2 text-[13px] text-red-300">{message}</p>}
+      {message && (
+        <p role="alert" className="p-2 text-[13px] text-red-300">
+          {message}
+        </p>
+      )}
     </div>
   );
 }

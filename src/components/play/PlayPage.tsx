@@ -776,6 +776,8 @@ function Player() {
 
   return (
     <main className="fixed inset-0 grid place-items-center bg-black">
+      {/* Named while it plays too, when the overlay that titles it is gone. */}
+      {loaded && <h1 className="sr-only">{loaded.game.title}</h1>}
       {/* One video and one canvas, framed or not: the stream and the display filter hold on to
           the elements they were given when the screen opened, and the decoration only arrives
           with the game's details, after that. Two layouts with an element each swapped them
@@ -798,6 +800,8 @@ function Player() {
             ref={video}
             autoPlay
             playsInline
+            aria-label={drawn.canvas ? undefined : `${loaded?.game.title ?? "Game"}, playing`}
+            aria-hidden={drawn.canvas || undefined}
             className={cn(
               "absolute inset-0 size-full",
               drawn.pixelated && "pixelated",
@@ -807,6 +811,9 @@ function Player() {
           />
           <canvas
             ref={canvas}
+            role="img"
+            aria-label={drawn.canvas ? `${loaded?.game.title ?? "Game"}, playing` : undefined}
+            aria-hidden={!drawn.canvas || undefined}
             className={cn("absolute inset-0 size-full", frame && "object-contain", !drawn.canvas && "hidden")}
           />
         </div>
@@ -887,6 +894,12 @@ type MenuPanelProps = {
 function MenuPanel({ stack, cheats, onCheatsBack, video, contain }: MenuPanelProps) {
   const top = stack.current;
   const panel = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // Each page of the menu takes the focus as it opens (its list, or the cheats' first control).
+  const page = cheats === null ? (top?.menu.title ?? "") : null;
+  useEffect(() => {
+    if (page !== null) list.current?.focus({ preventScroll: true });
+  }, [page]);
   usePadFocus(panel, { enabled: cheats !== null, onBack: onCheatsBack });
   // The cheats page starts on its first control.
   useEffect(() => {
@@ -900,6 +913,7 @@ function MenuPanel({ stack, cheats, onCheatsBack, video, contain }: MenuPanelPro
     <div
       ref={panel}
       role="dialog"
+      aria-modal="true"
       aria-label={heading || "Game menu"}
       className={cn(
         "grid max-h-full max-w-full gap-0.5 rounded-2xl border border-edge bg-panel p-3",
@@ -910,14 +924,25 @@ function MenuPanel({ stack, cheats, onCheatsBack, video, contain }: MenuPanelPro
       {cheats !== null ? (
         <CheatsPage gameId={cheats} />
       ) : (
-        <div className={cn(previews && "grid grid-cols-[260px_1fr] items-start gap-3")}>
+        <div className={cn(previews && "grid items-start gap-3 sm:grid-cols-[260px_1fr]")}>
           <ul
-            className="grid max-h-[70vh] content-start gap-0.5 overflow-y-auto"
+            ref={list}
+            // Focused as it opens, so a screen reader follows the row the pad and the keys move
+            // through (the page's navigation steers it; the list itself takes no keys).
+            tabIndex={-1}
+            className="grid max-h-[70vh] content-start gap-0.5 overflow-y-auto outline-none"
             role="listbox"
             aria-label={heading || "Game menu"}
+            aria-activedescendant={top ? `menu-row-${top.index}` : undefined}
           >
             {top?.menu.items.map((item, i) => (
-              <MenuRow key={`${item.label}-${i}`} item={item} on={i === top.index} onPick={() => stack.activate(i)} />
+              <MenuRow
+                key={`${item.label}-${i}`}
+                id={`menu-row-${i}`}
+                item={item}
+                on={i === top.index}
+                onPick={() => stack.activate(i)}
+              />
             ))}
           </ul>
           {video && previewed && <FilterPreview video={video} mode={previewed} drawn={pictureSize(video, contain)} />}
@@ -927,14 +952,15 @@ function MenuPanel({ stack, cheats, onCheatsBack, video, contain }: MenuPanelPro
   );
 }
 
-type MenuRowProps = { item: MenuItem; on: boolean; onPick: () => void };
+type MenuRowProps = { id: string; item: MenuItem; on: boolean; onPick: () => void };
 
 /** A row: an icon (or its space, so a list with one marked lines up), the label and a detail. */
-function MenuRow({ item, on, onPick }: MenuRowProps) {
+function MenuRow({ id, item, on, onPick }: MenuRowProps) {
   const Icon = item.icon ? ICONS[item.icon] : null;
   const slot = item.image !== undefined;
   return (
     <li
+      id={id}
       role="option"
       aria-selected={on}
       aria-disabled={item.disabled}
@@ -943,7 +969,8 @@ function MenuRow({ item, on, onPick }: MenuRowProps) {
         "flex cursor-pointer items-center rounded-[10px] px-3",
         slot ? "h-[72px] gap-3.5 px-2.5" : "min-h-11 gap-3",
         // The Android app's highlight: the accent, not the system's colour.
-        on ? "bg-accent/45" : "hover:bg-white/5",
+        // Under a finger nothing is highlighted: the row touched is the one chosen.
+        on ? "bg-accent/45 touch:bg-transparent" : "hover:bg-white/5",
         item.disabled && "cursor-default opacity-40",
         item.divider && "relative mt-2.5 before:absolute before:inset-x-0 before:-top-1.5 before:h-px before:bg-edge",
       )}
@@ -956,7 +983,7 @@ function MenuRow({ item, on, onPick }: MenuRowProps) {
           {item.image && <SaveShot url={item.image} aspect={item.imageAspect} />}
         </div>
       ) : Icon ? (
-        <Icon className={cn("size-[18px] shrink-0", on ? "text-white" : "text-slate-400")} />
+        <Icon className={cn("size-[18px] shrink-0", on ? "text-white touch:text-slate-400" : "text-slate-400")} />
       ) : (
         <span className="size-[18px] shrink-0" />
       )}

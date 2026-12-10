@@ -4,6 +4,8 @@
 // fire once per press. Gamepads are polled every animation frame (the Gamepad API has no
 // events for buttons), keyboards via events.
 
+import { markModality } from "./modality";
+
 export type NavAction =
   | "up"
   | "down"
@@ -147,6 +149,7 @@ export function listenNav(
     if (!control.paused && (holds === 0 || overHold)) {
       const pads = padHeld();
       const held = new Set([...keys, ...pads]);
+      if (pads.size) markModality("keys");
       for (const action of repeater.update(held, now)) handler(action);
     }
     raf = requestAnimationFrame(tick);

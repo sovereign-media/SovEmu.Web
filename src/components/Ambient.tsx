@@ -78,8 +78,8 @@ function NowPlaying({ track }: NowPlayingProps) {
   const { title, artist } = nowPlaying(track);
   return (
     <div
+      // Read from its words (a live region speaks its content, not a label).
       role="status"
-      aria-label={artist ? `Now playing: ${title} by ${artist}` : `Now playing: ${title}`}
       className={cn(
         "pointer-events-none fixed bottom-4 left-4 z-[95] flex max-w-xs items-center gap-3 rounded-xl border border-white/15 bg-black/95 px-4 py-2.5 shadow-xl transition duration-500",
         shown ? "translate-x-0 opacity-100" : "-translate-x-2 opacity-0",
@@ -87,8 +87,16 @@ function NowPlaying({ track }: NowPlayingProps) {
     >
       <Music aria-hidden className="size-4 shrink-0 text-blue-400" />
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-slate-100">{title}</p>
-        {artist && <p className="truncate text-xs text-slate-400">{artist}</p>}
+        <p className="truncate text-sm font-medium text-slate-100">
+          <span className="sr-only">Now playing: </span>
+          {title}
+        </p>
+        {artist && (
+          <p className="truncate text-xs text-slate-400">
+            <span className="sr-only">by </span>
+            {artist}
+          </p>
+        )}
       </div>
     </div>
   );

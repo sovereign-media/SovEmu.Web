@@ -60,7 +60,8 @@ export function GameOverlay({ title, rating, system, year, network, status, corn
             <p className="min-w-0 flex-1 text-[13px] text-slate-500 tabular-nums">{status}</p>
             {corner}
           </footer>
-          <div className="absolute inset-0 grid place-items-center">{children}</div>
+          {/* One column as wide as the screen, so a panel wider than a phone shrinks to it. */}
+          <div className="absolute inset-0 grid grid-cols-[minmax(0,1fr)] place-items-center">{children}</div>
         </div>
       </div>
     </div>

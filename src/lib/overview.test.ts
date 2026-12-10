@@ -23,7 +23,7 @@ describe("the admin overview", () => {
     expect(scanText([], now).text).toBe("Not scanned yet");
     expect(scanText([job({ running: true })], now).text).toBe("Scanning now");
     const done = { outcome: "SUCCEEDED" as const, finishedAt: unix - 7200, message: null };
-    expect(scanText([job({ lastRun: done })], now)).toEqual({ text: "Last scan 2 h ago", failed: false });
+    expect(scanText([job({ lastRun: done })], now)).toEqual({ text: "Last scan 2 hours ago", failed: false });
     expect(scanText([job({ lastRun: { ...done, outcome: "FAILED" } })], now).failed).toBe(true);
   });
 

@@ -14,6 +14,7 @@ import { AUTO_SLOT, api, type Collection, type Game, type HomeFeed, type SystemS
 import { invalidate, q } from "../../lib/data";
 import { go } from "../../lib/go";
 import { type Focus, homeGame, moveFocus, panelScroll, type RowShape, startFocus } from "../../lib/home";
+import { scrollMotion } from "../../lib/motion";
 import { listenNav } from "../../lib/nav";
 import { GamePanel } from "../browse/GamePanel";
 import Shell from "../Shell";
@@ -153,7 +154,7 @@ function HomeScreen() {
         if (action === "accept") return play(details, slots.some((s) => s.slot === AUTO_SLOT) ? "continue" : "new");
         const list = document.querySelector<HTMLElement>("[data-panel-list]");
         const by = list && panelScroll(action, list.clientHeight);
-        if (list && by) list.scrollBy({ top: by, behavior: "smooth" });
+        if (list && by) list.scrollBy({ top: by, behavior: scrollMotion() });
         return;
       }
       if (action === "accept") return accept(focus);
@@ -177,10 +178,10 @@ function HomeScreen() {
   // Keep the focused card on screen.
   useEffect(() => {
     if (!navigating) return;
-    if (focus.row === HERO) return void scrollTo({ top: 0, behavior: "smooth" });
+    if (focus.row === HERO) return void scrollTo({ top: 0, behavior: scrollMotion() });
     document
       .querySelector(`[data-row="${focus.row}"][data-col="${focus.cols[focus.row]}"]`)
-      ?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+      ?.scrollIntoView({ block: "center", inline: "nearest", behavior: scrollMotion() });
   }, [focus, navigating]);
 
   const colorOf = (id: string) => systems.find((s) => s.id === id)?.color ?? "#4169e1";
@@ -189,11 +190,17 @@ function HomeScreen() {
   const focused = (row: number, col: number) => navigating && focus.row === row && focus.cols[row] === col;
 
   if (error) return <Unreachable message={error} onRetry={() => void load()} />;
-  if (!feed) return <div className="h-[60vh] animate-pulse bg-panel/40" />;
+  if (!feed)
+    return (
+      <div role="status" className="h-[60vh] animate-pulse bg-panel/40">
+        <span className="sr-only">Loading</span>
+      </div>
+    );
 
   const empty = systems.length === 0;
   return (
     <main className="pb-28">
+      <h1 className="sr-only">Home</h1>
       <Hero
         games={feed.featured}
         index={heroIndex}

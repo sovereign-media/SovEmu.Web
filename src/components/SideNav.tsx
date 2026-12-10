@@ -15,6 +15,7 @@ import { ADMIN_NAV_GROUPS, type AdminNavItem, findAdminNavGroup, findAdminNavIte
 import type { SystemSummary, User } from "../lib/api";
 import { biosHref } from "../lib/bios";
 import { q } from "../lib/data";
+import { underTouch } from "../lib/modality";
 import { groupByMaker, initials, systemBadge } from "../lib/systems";
 import { cn } from "./ui/cn";
 
@@ -46,7 +47,14 @@ function SystemRow({ s, href }: SystemRowProps) {
       <a href={href}>
         <span className="size-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
         <span className="min-w-0 flex-1 truncate">{s.name}</span>
-        <span className="text-xs text-slate-500 tabular-nums">{badge ?? s.gameCount}</span>
+        <span className="text-xs text-slate-500 tabular-nums">
+          {badge ?? (
+            <>
+              {s.gameCount}
+              <span className="sr-only"> games</span>
+            </>
+          )}
+        </span>
       </a>
     </DropdownMenu.Item>
   );
@@ -87,7 +95,12 @@ function MenuEntry({ icon, label, current, shape, heading, children, onOpenChang
     <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         {shape === "dock" ? (
-          <button type="button" aria-label={label} title={label} className={cn(ENTRY, current ? CURRENT : IDLE)}>
+          <button
+            type="button"
+            aria-label={current ? `${label}, current section` : label}
+            title={label}
+            className={cn(ENTRY, current ? CURRENT : IDLE)}
+          >
             <span className={GLYPH}>{icon}</span>
             <span aria-hidden className={LABEL}>
               {label}
@@ -97,6 +110,7 @@ function MenuEntry({ icon, label, current, shape, heading, children, onOpenChang
           <button type="button" className={cn(BAR_ITEM, current && "text-white")}>
             {icon}
             <span className="text-[10px] font-medium">{label}</span>
+            {current && <span className="sr-only">, current section</span>}
           </button>
         )}
       </DropdownMenu.Trigger>
@@ -122,7 +136,7 @@ function MenuEntry({ icon, label, current, shape, heading, children, onOpenChang
 }
 
 const BAR_ITEM =
-  "flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-slate-400 outline-none [&_svg]:size-5";
+  "flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-slate-400 outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-inset [&_svg]:size-5";
 
 type EntriesProps = {
   shape: "dock" | "bar";
@@ -140,6 +154,7 @@ function Avatar({ name, shape, current }: AvatarProps) {
   if (!name) return <UserRound />;
   return (
     <span
+      aria-hidden
       className={cn(
         "grid place-items-center rounded-full font-bold",
         shape === "dock" ? "size-7 text-[10px]" : "size-5 text-[8px]",
@@ -157,14 +172,20 @@ function Entries({ shape, section, user, systems, onMenu }: EntriesProps) {
   const biosMissing = systems.filter((s) => s.biosMissing).length;
   const link = (href: string, label: string, icon: ReactNode, current: boolean) =>
     shape === "dock" ? (
-      <a href={href} aria-label={label} title={label} className={cn(ENTRY, current ? CURRENT : IDLE)}>
+      <a
+        href={href}
+        aria-label={label}
+        aria-current={current ? "page" : undefined}
+        title={label}
+        className={cn(ENTRY, current ? CURRENT : IDLE)}
+      >
         <span className={GLYPH}>{icon}</span>
         <span aria-hidden className={LABEL}>
           {label}
         </span>
       </a>
     ) : (
-      <a href={href} className={cn(BAR_ITEM, current && "text-white")}>
+      <a href={href} aria-current={current ? "page" : undefined} className={cn(BAR_ITEM, current && "text-white")}>
         {icon}
         <span className="max-w-full truncate px-1 text-[10px] font-medium">{label}</span>
       </a>
@@ -312,9 +333,11 @@ export default function SideNav({ section }: SideNavProps) {
     };
   }, []);
 
-  // Stays open while one of its menus is.
+  // Stays open while one of its menus is. Under a finger it stays a rail of icons, as the
+  // Android app's on a tablet: a tap opens the menu beside it (and a tap's emulated hover is
+  // not a pointer resting on it).
   const onMenu = (open: boolean) => setMenus((n) => Math.max(0, n + (open ? 1 : -1)));
-  const open = hovered || focused || menus > 0;
+  const open = !underTouch() && (hovered || focused || menus > 0);
 
   return (
     <>

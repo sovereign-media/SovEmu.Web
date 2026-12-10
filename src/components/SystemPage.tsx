@@ -30,6 +30,7 @@ import {
   sortGames,
 } from "../lib/games";
 import { go } from "../lib/go";
+import { scrollMotion } from "../lib/motion";
 import { listenNav } from "../lib/nav";
 import { FilterDrawer } from "./browse/FilterDrawer";
 import { GamePanel } from "./browse/GamePanel";
@@ -69,7 +70,10 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
       type="button"
       data-game-card={game.id}
       onClick={onOpen}
+      // Named by its title; its caption and badges describe it.
       aria-label={game.title}
+      aria-describedby={`game-${game.id}-about`}
+      aria-haspopup="dialog"
       aria-current={open || undefined}
       className="group grid cursor-pointer content-start gap-2 text-left outline-none"
     >
@@ -87,7 +91,10 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
           background: `linear-gradient(145deg, ${system.color}, color-mix(in srgb, ${system.color} 30%, black))`,
         }}
       >
-        <span className="px-3 text-center text-sm font-bold text-white/80">{game.title}</span>
+        {/* The art's stand-in: the caption below names the card. */}
+        <span aria-hidden className="px-3 text-center text-sm font-bold text-white/80">
+          {game.title}
+        </span>
         {art && (
           <img
             src={art}
@@ -120,7 +127,7 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
       <div className="min-w-0 px-0.5">
         <p className="truncate text-sm font-semibold">{game.title}</p>
         {/* "1994 · 2 players", the release first in amber: the Android app's caption. */}
-        <p className="truncate text-xs text-slate-400">
+        <p id={`game-${game.id}-about`} className="truncate text-xs text-slate-400">
           {game.release && <span className="font-medium text-amber-200/90">{game.release} · </span>}
           {[
             game.releaseDate?.slice(0, 4) || game.tags[0] || system.name,
@@ -128,6 +135,7 @@ function GameCard({ game, system, focused, open, onOpen }: GameCardProps) {
           ]
             .filter(Boolean)
             .join(" · ")}
+          {!!game.playCount && <span className="sr-only"> · Played</span>}
         </p>
       </div>
     </button>
@@ -232,14 +240,14 @@ function Games() {
 
   // Keep the focused card in view.
   useEffect(() => {
-    if (navigating) cardAt(focus)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (navigating) cardAt(focus)?.scrollIntoView({ block: "nearest", behavior: scrollMotion() });
   }, [focus, navigating]);
 
   // The jump strip: the grid follows the letter it rests on.
   useEffect(() => {
     if (!jump) return;
     const t = setTimeout(() => {
-      cardAt(jumpTo(shown, stops[jump.index]))?.scrollIntoView({ block: "center", behavior: "smooth" });
+      cardAt(jumpTo(shown, stops[jump.index]))?.scrollIntoView({ block: "center", behavior: scrollMotion() });
     }, FOLLOW_DELAY_MS);
     return () => clearTimeout(t);
   }, [jump?.index]);
@@ -320,6 +328,7 @@ function Games() {
   return (
     <>
       <div
+        aria-hidden
         className="fixed inset-0 -z-10"
         style={{
           background: `radial-gradient(ellipse at 0% 0%, color-mix(in srgb, ${system.color} 25%, transparent), #0b0d12 55%)`,
@@ -343,7 +352,7 @@ function Games() {
             )}
           </div>
           <div className="flex min-w-0 items-center gap-4">
-            <span data-game-count className="shrink-0 text-sm text-slate-400 tabular-nums">
+            <span data-game-count aria-live="polite" className="shrink-0 text-sm text-slate-400 tabular-nums">
               {shown.length === games.length ? `${games.length} games` : `${shown.length} of ${games.length}`}
             </span>
             <TabStrip label="Sort, filter and jump">
@@ -352,7 +361,7 @@ function Games() {
               <button
                 type="button"
                 onClick={() => setFiltersOpen(true)}
-                aria-pressed={filterCount > 0}
+                aria-haspopup="dialog"
                 className={filterCount > 0 ? CHIP_ON : CHIP}
               >
                 <SlidersHorizontal /> {filterCount > 0 ? `Filters (${filterCount})` : "Filters"}
@@ -379,7 +388,10 @@ function Games() {
             ))}
           </div>
         ) : (
-          <div className="mx-auto max-w-lg rounded-xl border border-dashed border-white/15 bg-white/5 py-20 text-center text-slate-400">
+          <div
+            role="status"
+            className="mx-auto max-w-lg rounded-xl border border-dashed border-white/15 bg-white/5 py-20 text-center text-slate-400"
+          >
             {games.length ? "No games match. Try fewer words, or clear the filters." : "No games for this system yet."}
           </div>
         )}

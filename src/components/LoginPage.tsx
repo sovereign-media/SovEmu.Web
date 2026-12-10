@@ -47,7 +47,12 @@ export default function LoginPage() {
     }
   };
 
-  if (setup === null || (!setup && !next)) return null;
+  if (setup === null || (!setup && !next))
+    return (
+      <p role="status" className="sr-only">
+        Loading
+      </p>
+    );
 
   return (
     <main className="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,#1e2a4a,transparent_60%)] p-6">
@@ -86,8 +91,14 @@ export default function LoginPage() {
             autoComplete={setup ? "new-password" : "current-password"}
             required
             minLength={setup ? 8 : undefined}
+            aria-describedby={setup ? "password-hint" : undefined}
             className={inputClass}
           />
+          {setup && (
+            <span id="password-hint" className="text-xs text-slate-400">
+              At least 8 characters.
+            </span>
+          )}
         </Field>
         {error && (
           <p role="alert" className="flex items-center gap-2 rounded-md bg-red-500/15 px-3 py-2 text-sm text-red-300">

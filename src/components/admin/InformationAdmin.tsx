@@ -41,6 +41,7 @@ import {
   sourceStateText,
 } from "../../lib/information";
 import { artworkName } from "../../lib/lookup";
+import { scrollMotion } from "../../lib/motion";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import {
@@ -448,7 +449,7 @@ function Information() {
         confirm={setPending}
         showProblems={(system) => {
           choose(system, null, null);
-          document.getElementById("failed-fetches")?.scrollIntoView({ behavior: "smooth" });
+          document.getElementById("failed-fetches")?.scrollIntoView({ behavior: scrollMotion() });
         }}
       />
       <AdminSection

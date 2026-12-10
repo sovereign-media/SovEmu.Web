@@ -14,6 +14,7 @@ import { AUTO_SLOT, api, type Collection, type Game, type HomeFeed, type SystemS
 import { invalidate, q } from "../../lib/data";
 import { go } from "../../lib/go";
 import { type Focus, homeGame, moveFocus, panelScroll, type RowShape, startFocus } from "../../lib/home";
+import { holdLandscape, pageLandscape } from "../../lib/landscape";
 import { scrollMotion } from "../../lib/motion";
 import { listenNav } from "../../lib/nav";
 import { GamePanel } from "../browse/GamePanel";
@@ -38,7 +39,11 @@ const COLLECTIONS = 6;
 const PANELS = ["details"] as const;
 
 /** Plays a game as a panel says: from the auto save, from the start, or from one save slot. */
-const play = (g: Game, start: "continue" | "new" | number) => go(`/play/?game=${g.id}&start=${start}`);
+// Play is the tap a phone's landscape lock needs (lib/landscape.ts).
+const play = (g: Game, start: "continue" | "new" | number) => {
+  void holdLandscape(pageLandscape());
+  go(`/play/?game=${g.id}&start=${start}`);
+};
 /** Where the focus goes back to when a details panel closes: the hero's Details, or a card. */
 const HERO_DETAILS = "[data-hero-details]";
 const cardAt = (row: number, col: number) => `[data-row="${row}"][data-col="${col}"]`;

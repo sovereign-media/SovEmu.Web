@@ -30,6 +30,7 @@ import {
   sortGames,
 } from "../lib/games";
 import { go } from "../lib/go";
+import { holdLandscape, pageLandscape } from "../lib/landscape";
 import { scrollMotion } from "../lib/motion";
 import { listenNav } from "../lib/nav";
 import { FilterDrawer } from "./browse/FilterDrawer";
@@ -229,7 +230,10 @@ function Games() {
   const slots: SaveSlot[] = useQuery({ ...q.saves(savesFor ?? 0), enabled: savesFor !== null }).data ?? [];
 
   const play = (g: Game | null, start: "continue" | "new" | number) => {
-    if (g) go(`/play/?game=${g.id}&start=${start}`);
+    if (!g) return;
+    // Play is the tap a phone's landscape lock needs (lib/landscape.ts).
+    void holdLandscape(pageLandscape());
+    go(`/play/?game=${g.id}&start=${start}`);
   };
   const changeSort = (s: GameSort) => {
     setSort(s);

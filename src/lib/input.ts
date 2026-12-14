@@ -4,8 +4,9 @@
 // drives its own player in the order controllers connect; the keyboard is player 1. Mappings
 // are the user's, per model, saved on the server and shared with the apps; a model without one
 // uses the defaults. Hotkeys follow console frontends: on a keyboard, hold Tab to fast-forward
-// and Backspace to rewind; on a gamepad, hold SELECT with R (fast-forward) or L (rewind), read
-// after mapping, and those buttons are kept from the game while the combo is held.
+// and Backspace to rewind; on a gamepad, hold SELECT with R (fast-forward) or L (rewind), and
+// SELECT+START (or the guide button) opens the menu, read after mapping, and those buttons are
+// kept from the game while the combo is held.
 import { reportClientEvent } from "./clientEvents";
 import {
   Capture,
@@ -34,6 +35,8 @@ const DEADZONE = 0.15;
 /** Standard gamepad trigger buttons, whose `value` is the analog trigger. */
 const PAD_L2 = 6;
 const PAD_R2 = 7;
+/** The standard gamepad's Home/guide button, which opens the menu. */
+const PAD_GUIDE = 16;
 
 /** A gamepad axis (−1..1) as a libretro stick value, with the dead zone taken out. */
 export function axisToStick(v: number): number {
@@ -65,6 +68,8 @@ export interface InputReading {
    * a gamepad's `timestamp`, a touch as it came); 0 before any. The state's time on the wire.
    */
   eventAt: number;
+  /** The menu combo (SELECT+START after mapping) or a guide button is held on some gamepad. */
+  menu: boolean;
 }
 
 /** A connected input device, for the controls menu. */
@@ -112,6 +117,10 @@ export class InputState {
   private touched = 0;
   /** Buttons pressed since the last read: a tap shorter than a frame still reaches the game. */
   private tapped = 0;
+  /** Keys pressed since the last read, as `tapped`: a key let go before the read still plays. */
+  private keysTapped = new Set<string>();
+  /** Each gamepad's last state, by `Gamepad.index`, to tell when it changed (`eventAt`). */
+  private padsLast = new Map<number, string>();
   /** A key that plays the game has been pressed: there is a keyboard to play with. */
   keyboardUsed = false;
   /** When the newest key or touch came (`InputReading.eventAt`). */
@@ -128,6 +137,7 @@ export class InputState {
       "blur",
       () => {
         this.held.clear();
+        this.keysTapped.clear();
         this.touched = 0;
         this.tapped = 0;
       },
@@ -160,14 +170,19 @@ export class InputState {
     return this.saved.get(controller) ?? defaultMapping(controller);
   }
 
-  /** A gamepad's model, from its `Gamepad.id` (cached: read() runs every frame). */
-  private identify(gamepadId: string): ControllerInfo {
-    let info = this.known.get(gamepadId);
+  /** A gamepad's model, from its `Gamepad.id` (cached: read() runs every few milliseconds). */
+  private identify(pad: Pick<Gamepad, "id" | "mapping">): ControllerInfo {
+    let info = this.known.get(pad.id);
     if (!info) {
-      this.known.set(gamepadId, (info = identify(gamepadId)));
-      // A model docs/CONTROLLERS.md does not know yet: worth adding.
-      if (info.id.startsWith("pad:"))
-        reportClientEvent("CONTROLLER_UNKNOWN", `${gamepadId} → ${info.id} (${info.family})`);
+      this.known.set(pad.id, (info = identify(pad.id)));
+      // A model docs/CONTROLLERS.md does not know yet: worth adding. A pad the browser does not
+      // give the standard layout has its buttons in its own order, so the positional defaults
+      // are wrong for it until the player remaps it (remapping reads the same positions).
+      if (info.id.startsWith("pad:") || pad.mapping !== "standard")
+        reportClientEvent(
+          "CONTROLLER_UNKNOWN",
+          `${pad.id} → ${info.id} (${info.family})${pad.mapping === "standard" ? "" : `, mapping "${pad.mapping}"`}`,
+        );
     }
     return info;
   }
@@ -184,7 +199,7 @@ export class InputState {
   devices(): Device[] {
     const pads = this.pads().map((pad) => {
       const key = `pad:${pad.index}`;
-      return { key, info: this.identify(pad.id), port: this.players.join(key) };
+      return { key, info: this.identify(pad), port: this.players.join(key) };
     });
     const keyboard = { id: KEYBOARD, name: "Keyboard", family: "generic" as const };
     if (touchOnlyDevice() && !this.keyboardUsed) return pads;
@@ -200,9 +215,12 @@ export class InputState {
     const relevant = e.code in this.mapping(KEYBOARD) || e.code === FAST_FORWARD_KEY || e.code === REWIND_KEY;
     if (!relevant) return;
     this.keyboardUsed = true;
-    this.keyAt = Math.max(this.keyAt, e.timeStamp);
-    if (down) this.held.add(e.code);
-    else this.held.delete(e.code);
+    // A held key's repeats change nothing: the state's time stays that of the press.
+    if (!e.repeat) this.keyAt = Math.max(this.keyAt, e.timeStamp);
+    if (down) {
+      this.held.add(e.code);
+      this.keysTapped.add(e.code);
+    } else this.held.delete(e.code);
     e.preventDefault();
   }
 
@@ -222,37 +240,44 @@ export class InputState {
 
     const keys = this.mapping(KEYBOARD);
     const keyboardPort = this.keyboardPort;
-    for (const code of this.held) {
+    for (const code of [...this.held, ...this.keysTapped]) {
       const name = keys[code];
       if (name) ports[keyboardPort] |= bit(name);
     }
+    this.keysTapped.clear();
     used = Math.max(used, keyboardPort);
     ports[0] |= this.touched | this.tapped;
     this.tapped = 0;
 
     const analogSet = new Set<number>();
     let eventAt = this.keyAt;
+    let menu = false;
+    const present = new Set<number>();
     for (const pad of this.pads()) {
-      eventAt = Math.max(eventAt, pad.timestamp ?? 0);
+      present.add(pad.index);
       const port = this.players.join(`pad:${pad.index}`);
       const pressed = (i: number) => !!pad.buttons[i]?.pressed;
-      const read = readHotkeys(padState(pressed, this.mapping(this.identify(pad.id).id)));
+      const mapping = this.mapping(this.identify(pad).id);
+      const read = readHotkeys(padState(pressed, mapping));
       hotkeys.fastForward ||= read.fastForward;
       hotkeys.rewind ||= read.rewind;
+      // Guide is button 16 only in the standard layout; elsewhere it could be any button.
+      const guide = pad.mapping === "standard" && pressed(PAD_GUIDE);
+      menu ||= read.menu || guide;
       let state = read.state;
+      const [lx = 0, ly = 0, rx = 0, ry = 0] = pad.axes;
+      const sticks: Analog = {
+        lx: axisToStick(lx),
+        ly: axisToStick(ly),
+        rx: axisToStick(rx),
+        ry: axisToStick(ry),
+        l2: triggerValue(pad.buttons[PAD_L2]?.value ?? 0),
+        r2: triggerValue(pad.buttons[PAD_R2]?.value ?? 0),
+      };
       if (!analogSet.has(port)) {
         analogSet.add(port);
-        const [lx = 0, ly = 0, rx = 0, ry = 0] = pad.axes;
-        analog[port] = {
-          lx: axisToStick(lx),
-          ly: axisToStick(ly),
-          rx: axisToStick(rx),
-          ry: axisToStick(ry),
-          l2: triggerValue(pad.buttons[PAD_L2]?.value ?? 0),
-          r2: triggerValue(pad.buttons[PAD_R2]?.value ?? 0),
-        };
+        analog[port] = sticks;
       }
-      const mapping = this.mapping(this.identify(pad.id).id);
       const [ax = 0, ay = 0, bx = 0, by = 0] = pad.axes;
       for (const input of stickInputs(ax, ay, bx, by, STICK_THRESHOLD)) {
         const button = mapping[input];
@@ -267,8 +292,14 @@ export class InputState {
       }
       ports[port] |= state;
       used = Math.max(used, port);
+      // The state's time is that of a pad whose state changed: an idle pad's timestamp moves too
+      // (a stick resting a little off centre), and would make the change look newer than it is.
+      const seen = [state, read.fastForward, read.rewind, read.menu || guide, ...Object.values(sticks)].join();
+      if (this.padsLast.get(pad.index) !== seen) eventAt = Math.max(eventAt, pad.timestamp ?? 0);
+      this.padsLast.set(pad.index, seen);
     }
-    return { ports: ports.slice(0, used + 1), hotkeys, analog: analog.slice(0, used + 1), eventAt };
+    for (const index of this.padsLast.keys()) if (!present.has(index)) this.padsLast.delete(index);
+    return { ports: ports.slice(0, used + 1), hotkeys, analog: analog.slice(0, used + 1), eventAt, menu };
   }
 }
 

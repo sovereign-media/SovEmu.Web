@@ -365,15 +365,19 @@ export function canReset(inForce: MappingEntry | null | undefined, scope: Mappin
 // --- Hotkeys ----------------------------------------------------------------------------------
 
 /**
- * A port's state with the gamepad hotkeys read out of it, after mapping: SELECT+R fast-forwards
- * and SELECT+L rewinds, and those buttons are kept from the game while the combo is held.
+ * A port's state with the gamepad hotkeys read out of it, after mapping: SELECT+R fast-forwards,
+ * SELECT+L rewinds and SELECT+START opens the menu, and those buttons are kept from the game
+ * while the combo is held.
  */
-export function readHotkeys(state: number): { state: number; fastForward: boolean; rewind: boolean } {
+export function readHotkeys(state: number): { state: number; fastForward: boolean; rewind: boolean; menu: boolean } {
   const held = (b: ButtonName) => (state & bit(b)) !== 0;
   const fastForward = held("SELECT") && held("R");
   const rewind = held("SELECT") && held("L");
-  const masked = fastForward || rewind ? state & ~(bit("SELECT") | bit("L") | bit("R")) : state;
-  return { state: masked, fastForward, rewind };
+  const menu = held("SELECT") && held("START");
+  let masked = state;
+  if (fastForward || rewind) masked &= ~(bit("SELECT") | bit("L") | bit("R"));
+  if (menu) masked &= ~(bit("SELECT") | bit("START"));
+  return { state: masked, fastForward, rewind, menu };
 }
 
 // --- Players ----------------------------------------------------------------------------------

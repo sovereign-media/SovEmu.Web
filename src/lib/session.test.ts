@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Analog, CENTRED, decodeControllerState } from "./protocol";
+import type { InputReading } from "./input";
+import { type Analog, bit, CENTRED, decodeControllerState } from "./protocol";
 import {
   type ControllerReading,
   HEARTBEAT_MS,
+  InputPoller,
   iceGathered,
   inputRoundTrip,
+  POLL_MS,
   RESEND_MS,
   rtcIceServers,
   StateSender,
@@ -149,6 +152,81 @@ describe("StateSender", () => {
     const { s, sent } = sender();
     for (let t = 0; t <= 1000; t += RESEND_MS) s.tick(null, t);
     expect(sent.length).toBeGreaterThanOrEqual(9);
+  });
+});
+
+describe("InputPoller", () => {
+  /** A poller over a reader that returns `current()`, and what it sent. */
+  function poller(current: () => Partial<InputReading>) {
+    const { s, sent } = sender();
+    const p = new InputPoller({ read: () => ({ ...reading(), menu: false, ...current() }) }, s);
+    return { p, sent };
+  }
+
+  it("sends a change on the first poll after it, within a few milliseconds, not the next frame", () => {
+    // Read once a frame, a press waited 8 ms on average (more when the page was busy) before
+    // it was even sent.
+    let held = 0;
+    const { p, sent } = poller(() => ({ ports: [held] }));
+    const never = () => false;
+    for (let t = 0; t < 1001; t += POLL_MS) p.poll(t, false, never, () => {});
+    held = bit("A");
+    p.poll(1004, false, never, () => {});
+    expect(sent.at(-1)?.buttons).toEqual([bit("A")]);
+    expect(sent.at(-1)?.clientTimeMs).toBe(1004);
+  });
+
+  it("times a change's resends and the heartbeat by its own polls", () => {
+    // Nothing else sends: the resends and heartbeat must come from these polls, whether or
+    // not animation frames run (they stop in a hidden tab).
+    const times: number[] = [];
+    let now = 0;
+    const s = new StateSender(() => times.push(now));
+    const p = new InputPoller({ read: () => ({ ...reading({ ports: [bit("A")] }), menu: false }) }, s);
+    for (now = 0; now <= 300; now += POLL_MS)
+      p.poll(
+        now,
+        false,
+        () => false,
+        () => {},
+      );
+    // The change and its two resends 16 ms apart, then a heartbeat every 100 ms.
+    expect(times).toEqual([0, 16, 32, 100, 200, 300]);
+  });
+
+  it("opens the menu once per press of the combo, and sends nothing held from that press on", () => {
+    // The menu pauses the game: the poll that opens it must already send nothing held, or the
+    // game would see a frame of whatever else the player held.
+    let menu = false;
+    let suspended = false;
+    const onMenu = vi.fn(() => {
+      suspended = true;
+    });
+    const { p, sent } = poller(() => ({ ports: [bit("B")], menu }));
+    p.poll(0, false, () => suspended, onMenu);
+    expect(sent.at(-1)?.buttons).toEqual([bit("B")]); // the precondition: B is sent while playing
+    menu = true;
+    p.poll(4, false, () => suspended, onMenu);
+    p.poll(8, false, () => suspended, onMenu);
+    expect(onMenu).toHaveBeenCalledTimes(1);
+    expect(sent.at(-1)?.buttons).toEqual([0]);
+    // Closed with the combo still held: it does not open again until pressed again.
+    suspended = false;
+    p.poll(12, false, () => suspended, onMenu);
+    expect(onMenu).toHaveBeenCalledTimes(1);
+    menu = false;
+    p.poll(16, false, () => suspended, onMenu);
+    menu = true;
+    p.poll(20, false, () => suspended, onMenu);
+    expect(onMenu).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds nothing in a hidden tab, and reads no menu there", () => {
+    const onMenu = vi.fn();
+    const { p, sent } = poller(() => ({ ports: [bit("A")], menu: true }));
+    p.poll(0, true, () => false, onMenu);
+    expect(sent.at(-1)?.buttons).toEqual([0]);
+    expect(onMenu).not.toHaveBeenCalled();
   });
 });
 

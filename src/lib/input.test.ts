@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PAD, rebind } from "./controllers";
 import { axisToStick, InputState, padState, touchControlsWanted, triggerValue } from "./input";
 import { bit } from "./protocol";
@@ -62,6 +62,119 @@ describe("the on-screen controls", () => {
     input.touch("START", false);
     expect(input.read().ports[0]).toBe(bit("START"));
     expect(input.read().ports[0]).toBe(0);
+    input.dispose();
+  });
+});
+
+/** A key event as `InputState` hears it. */
+const key = (type: "keydown" | "keyup", code: string, timeStamp = 0, repeat = false) => {
+  const e = Object.assign(new Event(type), { code, repeat });
+  Object.defineProperty(e, "timeStamp", { value: timeStamp });
+  return e;
+};
+
+/** A gamepad in the standard layout, an Xbox pad by default, with `held` buttons pressed. */
+const pad = (over: Partial<Gamepad> & { held?: number[] } = {}): Gamepad => {
+  const { held = [], ...rest } = over;
+  return {
+    id: "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
+    index: 0,
+    mapping: "standard",
+    connected: true,
+    timestamp: 0,
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i), touched: false, value: 0 })),
+    ...rest,
+  } as unknown as Gamepad;
+};
+
+/** An `InputState` over the given pads (which a test may change between reads). */
+function withPads(pads: Gamepad[]) {
+  vi.stubGlobal("navigator", { getGamepads: () => pads });
+  const target = new EventTarget();
+  return { input: new InputState(target as unknown as Window), target, pads };
+}
+
+describe("the keyboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends a key pressed and let go between two reads once", () => {
+    // The controllers are read every few milliseconds: a quicker tap would otherwise never be
+    // sent, and the game would miss the press (docs/GAMEPLAY.md: every press seen is sent).
+    const { input, target } = withPads([]);
+    target.dispatchEvent(key("keydown", "KeyX"));
+    target.dispatchEvent(key("keyup", "KeyX"));
+    expect(input.read().ports[0]).toBe(bit("A"));
+    expect(input.read().ports[0]).toBe(0);
+    input.dispose();
+  });
+
+  it("times the state from the press, not a held key's repeats", () => {
+    const { input, target } = withPads([]);
+    target.dispatchEvent(key("keydown", "KeyX", 100));
+    target.dispatchEvent(key("keydown", "KeyX", 600, true));
+    expect(input.read().eventAt).toBe(100);
+    input.dispose();
+  });
+});
+
+describe("the gamepad menu", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is SELECT+START after mapping, kept from the game while held", () => {
+    // The press that opens the menu must not reach the game as SELECT+START (a reset in many).
+    const { input } = withPads([pad({ held: [8, 9, 0] })]);
+    const r = input.read();
+    expect(r.menu).toBe(true);
+    expect(r.ports[0]).toBe(bit("B"));
+    input.dispose();
+  });
+
+  it("follows the player's mapping, not the raw buttons", () => {
+    // START moved to the north button: the raw select+start buttons are no longer the combo.
+    const { input, pads } = withPads([pad({ held: [8, 3] })]);
+    input.setMappings([
+      {
+        controller: "xbox",
+        source: "USER",
+        bindings: [
+          { input: "select", button: "SELECT" },
+          { input: "north", button: "START" },
+          { input: "start", button: "X" },
+        ],
+      },
+    ]);
+    expect(input.read().menu).toBe(true);
+    pads[0] = pad({ held: [8, 9] });
+    const r = input.read();
+    expect(r.menu).toBe(false);
+    expect(r.ports[0]).toBe(bit("SELECT") | bit("X"));
+    input.dispose();
+  });
+
+  it("opens from guide only where the pad has the standard layout", () => {
+    // Button 16 is guide only in the standard layout; on another pad it is whatever that pad has.
+    const { input, pads } = withPads([pad({ held: [16] })]);
+    expect(input.read().menu).toBe(true);
+    pads[0] = pad({ held: [16], mapping: "" as GamepadMappingType });
+    expect(input.read().menu).toBe(false);
+    input.dispose();
+  });
+});
+
+describe("the state's time", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is that of the pad whose state changed, not of an idle pad whose timestamp moved", () => {
+    // An idle pad's timestamp keeps moving (a stick resting inside the dead zone): taken as the
+    // state's time, it would make the press look newer than it is and the latency shorter.
+    const { input, pads } = withPads([pad({ index: 0, timestamp: 10 }), pad({ index: 1, timestamp: 10 })]);
+    input.read();
+    pads[0] = pad({ index: 0, timestamp: 50, held: [0] });
+    pads[1] = pad({ index: 1, timestamp: 90, axes: [0.05, 0, 0, 0] });
+    const r = input.read();
+    expect(r.ports[0]).toBe(bit("B")); // the precondition: the press is read
+    expect(r.eventAt).toBe(50);
     input.dispose();
   });
 });

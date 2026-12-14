@@ -112,13 +112,22 @@ describe("mappings", () => {
 describe("hotkeys", () => {
   it("read SELECT with R or L after mapping, and keep them from the game", () => {
     const ff = readHotkeys(bit("SELECT") | bit("R") | bit("B"));
-    expect(ff).toEqual({ state: bit("B"), fastForward: true, rewind: false });
+    expect(ff).toEqual({ state: bit("B"), fastForward: true, rewind: false, menu: false });
     expect(readHotkeys(bit("SELECT") | bit("L")).rewind).toBe(true);
-    expect(readHotkeys(bit("SELECT") | bit("START"))).toEqual({
-      state: bit("SELECT") | bit("START"),
+  });
+
+  it("read SELECT+START as the menu, and keep both from the game while held", () => {
+    // The press that opens the menu must not also reach the game: SELECT+START is a real
+    // command in many games (a reset, a pause), as on Android and iOS.
+    expect(readHotkeys(bit("SELECT") | bit("START") | bit("A"))).toEqual({
+      state: bit("A"),
       fastForward: false,
       rewind: false,
+      menu: true,
     });
+    // Either alone is the game's.
+    expect(readHotkeys(bit("START"))).toEqual({ state: bit("START"), fastForward: false, rewind: false, menu: false });
+    expect(readHotkeys(bit("SELECT")).state).toBe(bit("SELECT"));
   });
 });
 

@@ -33,6 +33,11 @@ export const HEARTBEAT_MS = 100;
 /** A change goes {@link RESENDS} more times, this far apart, with the same `seq`. */
 export const RESEND_MS = 16;
 const RESENDS = 2;
+/**
+ * How often the controllers are read and a change sent, on a clock of its own: animation frames
+ * would add half a frame on average (more when the page is busy), and stop in a hidden tab.
+ */
+export const POLL_MS = 4;
 /** An input event older than this is not the state's time: the send is. */
 const EVENT_AGE_MS = 100;
 /** Input round trips this long or longer are not measurements (a clock jump, a tab asleep). */
@@ -154,6 +159,30 @@ export class StateSender {
   }
 }
 
+/**
+ * One read of the controllers, every {@link POLL_MS}: opens the menu on the menu combo's press
+ * (`InputReading.menu` going from let go to held), then sends the state, nothing held while
+ * suspended (asked after the menu opens, so the press that opened it sends nothing) or hidden.
+ */
+export class InputPoller {
+  private menuHeld = false;
+
+  constructor(
+    private readonly reader: Pick<InputState, "read">,
+    private readonly sender: Pick<StateSender, "tick">,
+  ) {}
+
+  poll(now: number, hidden: boolean, suspended: () => boolean, onMenu: () => void) {
+    // A hidden tab holds nothing pressed (a key let go there is never heard). Read while
+    // suspended too, so a combo still held when the menu closes does not open it again.
+    const reading = hidden ? null : this.reader.read();
+    const menu = reading?.menu ?? false;
+    if (menu && !this.menuHeld && !suspended()) onMenu();
+    this.menuHeld = menu;
+    this.sender.tick(suspended() ? null : reading, now);
+  }
+}
+
 export type SessionState = RTCPeerConnectionState | "idle";
 
 export interface SessionEvents {
@@ -165,6 +194,8 @@ export interface SessionEvents {
   onLink?: (link: Link) => void;
   /** The loading bar, from the connection check to the first picture (`loading`). */
   onLoading?: (loading: Loading) => void;
+  /** The menu combo or guide was pressed on a gamepad: open the menu (and set `suspended`). */
+  onMenu?: () => void;
 }
 
 export interface SessionOptions {
@@ -187,7 +218,7 @@ export class Session {
   link: Link | null = null;
   private input: RTCDataChannel;
   private control: RTCDataChannel;
-  private state: StateSender;
+  private poller: InputPoller;
   /** The pause the worker was last told of: none until told, so the game runs. */
   private sentPause = false;
   /** The facts to tell the worker, and the last told (as sent). */
@@ -197,7 +228,6 @@ export class Session {
   /** The offer, made and gathered once (`prepare`). */
   private offer: Promise<string> | null = null;
   private closed = false;
-  private raf = 0;
   private frameCallback = 0;
   private stopTicker: () => void = () => {};
 
@@ -206,7 +236,7 @@ export class Session {
 
   constructor(
     private readonly video: HTMLVideoElement,
-    private readonly reader: InputState,
+    reader: InputState,
     /** What the connection tells its owner: may be set once it is known, before `connect`. */
     public events: SessionEvents = {},
     options: SessionOptions = {},
@@ -240,7 +270,7 @@ export class Session {
       this.reportState();
     };
     this.control.onclose = () => this.channelClosed();
-    this.state = new StateSender((packet) => this.input.send(packet));
+    this.poller = new InputPoller(reader, new StateSender((packet) => this.input.send(packet)));
 
     const stream = new MediaStream();
     video.srcObject = stream;
@@ -289,14 +319,12 @@ export class Session {
     this.video.play().catch(() => {
       /* needs a user gesture; Connect is one */
     });
-    this.raf = requestAnimationFrame(this.pump);
-    // Often enough for a change's resends; heartbeats are timed by the sender.
-    this.stopTicker = startTicker(RESEND_MS, this.hiddenTick);
+    // A worker's clock, which keeps going in a hidden tab; resends and heartbeats are timed by it.
+    this.stopTicker = startTicker(POLL_MS, () => this.send());
   }
 
   close(): void {
     this.closed = true;
-    cancelAnimationFrame(this.raf);
     this.stopTicker();
     this.video.cancelVideoFrameCallback?.(this.frameCallback);
     this.pc.close();
@@ -342,26 +370,21 @@ export class Session {
     this.events.onState?.(state);
   }
 
-  /** Every animation frame: send the input state if it changed, a resend or the heartbeat is due. */
-  private pump = () => {
-    this.send();
-    this.raf = requestAnimationFrame(this.pump);
-  };
-
-  /** In a hidden tab, where animation frames stop: the heartbeat goes on (`startTicker`). */
-  private hiddenTick = () => {
-    if (document.hidden) this.send();
-  };
-
+  /** Every {@link POLL_MS}: send the input state if it changed, a resend or the heartbeat is due. */
   private send() {
+    if (this.input.readyState === "open") {
+      this.poller.poll(
+        performance.now(),
+        document.hidden,
+        () => this.suspended,
+        () => this.events.onMenu?.(),
+      );
+    }
     // The in-game menu pauses the game on the control channel, when it changes.
     if (this.control.readyState === "open" && this.suspended !== this.sentPause) {
       this.control.send(encodePause(this.suspended));
       this.sentPause = this.suspended;
     }
-    if (this.input.readyState !== "open") return;
-    // A hidden tab holds nothing pressed (a key let go there is never heard), nor does the menu.
-    this.state.tick(this.suspended || document.hidden ? null : this.reader.read(), performance.now());
   }
 
   private onInput(data: unknown) {

@@ -435,6 +435,13 @@ function Player() {
               loading = l;
               if (!pictured) showWaiting();
             },
+            // Gamepad Home, or Select+Start after mapping (kept from the game), on the press.
+            onMenu: () => {
+              if (session !== current) return;
+              openMenu.current();
+              // At once: the poll asks next whether to send the state, and must send none held.
+              current.suspended = covered();
+            },
             onQuality: (notice) => {
               setQuality(notice);
               window.clearTimeout(qualityTimer);
@@ -675,7 +682,7 @@ function Player() {
 
       // Whether something is over the game: the menu, or one of its pages.
       const covered = () => stack.open || pageOpen.current !== null;
-      // Opening the menu while playing: Escape, gamepad Home, or Select+Start together.
+      // Opening the menu while playing: Escape (a gamepad's Home or Select+Start: `onMenu`).
       const onKey = (e: KeyboardEvent) => {
         if (session && !covered() && e.code === "Escape") {
           e.preventDefault();
@@ -684,24 +691,17 @@ function Player() {
         }
       };
       addEventListener("keydown", onKey);
-      // The on-screen controls' menu button: the way out of a game on a phone.
+      // The on-screen controls' menu button (the way out of a game on a phone), and a gamepad's.
       openMenu.current = () => {
         if (session && !covered()) stack.push(gameMenu());
       };
-      let comboHeld = false;
-      const watchPads = () => {
+      // The game is paused, and its input withheld, while something covers it.
+      const syncSuspended = () => {
         if (stopped) return;
-        if (session) {
-          const combo = [...(navigator.getGamepads?.() ?? [])].some(
-            (p) => p && (p.buttons[16]?.pressed || (p.buttons[8]?.pressed && p.buttons[9]?.pressed)),
-          );
-          if (combo && !comboHeld && !covered()) stack.push(gameMenu());
-          comboHeld = combo;
-          session.suspended = covered();
-        }
-        requestAnimationFrame(watchPads);
+        if (session) session.suspended = covered();
+        requestAnimationFrame(syncSuspended);
       };
-      requestAnimationFrame(watchPads);
+      requestAnimationFrame(syncSuspended);
 
       timers.push(
         window.setInterval(async () => {
